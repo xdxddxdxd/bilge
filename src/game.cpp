@@ -125,12 +125,16 @@ bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t
 // The first two slots are the white and black kings. The other
 // slots track each minor piece throughout a witness.
 constexpr std::size_t king_slots = 2;
-using MinorLayout = std::array<Square, 5>;
+constexpr std::size_t max_minor_pieces = 4;
+constexpr std::size_t max_layout_size = king_slots + max_minor_pieces;
+using MinorLayout = std::array<Square, max_layout_size>;
 
 struct MinorSetup {
-    MinorLayout squares{no_square, no_square, no_square, no_square, no_square};
-    std::array<Piece, 5> pieces{{{PieceType::king, Color::white},
-        {PieceType::king, Color::black}, {}, {}, {}}};
+    MinorSetup() { squares.fill(no_square); }
+
+    MinorLayout squares;
+    std::array<Piece, max_layout_size> pieces{{{PieceType::king, Color::white},
+        {PieceType::king, Color::black}}};
     std::size_t piece_count = king_slots;
 };
 
