@@ -22,6 +22,8 @@ ctest --test-dir build --output-on-failure
 
 Paylaşılan Kaggle taslak oturumu çıktısı, özel GitHub deposundan kaynak sürümü `03926ee`'nin çekildiğini ve Linux üzerinde GCC 13.3.0 ile CMake Release derlemesinin tamamlandığını gösterdi. CTest beş testin tamamını geçti. Toplam CTest süresi 1,45 saniyeydi. `chess_cli perft 4` başlangıç konumu için beklenen 197.281 düğümü verdi ve çıkış kodu 0 oldu.
 
+Sonraki Kaggle `Run All` çalıştırması `26591ed` sürümünü doğruladı. 27 yarım hamlelik mat dizisini içeren kural testi dahil beş testin tamamı 1,39 saniyede geçti. `chess_cli perft 4` yine beklenen 197.281 düğümü verdi ve çıkış kodu 0 oldu.
+
 Hesaba özgü Kaggle kaynak kotaları paylaşılan çıktıda yer almıyor.
 
 ## Açık kabul maddeleri
