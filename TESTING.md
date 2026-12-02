@@ -32,7 +32,7 @@ Her renk için 0 ile 10 at arasındaki 121 taş sayısı eşleşmesi, her iki ha
 
 `Knight endgames:` satırı çözülen ve belirsiz kalan örnek sayılarını verir. Sonucu belirlenemeyen örneklerin FEN'leri `undetermined` satırlarında çıkar. Böyle bir durumda CTest taramayı `Skipped` olarak işaretler. Beklenen sonuçla çelişen sınıflandırma ise test hatasıdır.
 
-Yerelde 242 örneğin üretimi ve mat dizilerinin yeniden oynatılması doğrulandı. Hızlı sınıflandırma denemesinde 18 örneğin tamamı çözüldü. 242 konumun tam sınıflandırması Kaggle çalıştırmasına ayrıldı.
+Yerelde 242 örneğin üretimi ve mat dizilerinin yeniden oynatılması doğrulandı. Hızlı sınıflandırma denemesinde 18 örneğin tamamı çözüldü. 242 konumun tam sınıflandırması Kaggle çalıştırmasına ayrıldı. Kaggle'da `0de1711` sürümünün `quick` etiketli beş testi 2,26 saniyede geçti ve Perft 4 için beklenen 197.281 düğüm görüldü. Derin profilin sonucu bekleniyor.
 
 Bu ayrımın doğrulamasında GCC ve Clang ile beş hızlı test geçti. Derin profilin dört testi kaydedildi ve kale ve piyon oyun sonu 6 ply'da 11.030.083 düğümle yerelde doğrulandı. Tam derin paketin Kaggle çalıştırması aşama doğrulamasında yapılacak.
 
