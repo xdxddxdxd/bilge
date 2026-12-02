@@ -32,7 +32,7 @@ Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0
 
 ## İki hafif taşlı konumlar
 
-Önceden belirsiz kalan `5b1k/8/8/8/8/8/8/KN6 w - - 0 1` at–fil örneği, her iki hamle sırasında da varsayılan bütçede `ongoing` döndürüyor. Testler ayrıca karşı tarafın at oynadığı fil örneğini, çıplak şaha karşı iki atı ve fil ile atı kapsıyor. Tek renk karelerdeki fillerin ölü konum testi ve otomatik beraberlik sınırı geçmeye devam ediyor. GCC 15.2 ve Clang 20.1.2 ile beş testin tamamı geçti. Bu değişikliğin Kaggle çalıştırması bekleniyor.
+Önceden belirsiz kalan `5b1k/8/8/8/8/8/8/KN6 w - - 0 1` at–fil örneği, her iki hamle sırasında da varsayılan bütçede `ongoing` döndürüyor. Testler ayrıca karşı tarafın at oynadığı fil örneğini, çıplak şaha karşı iki atı ve fil ile atı kapsıyor. Tek renk karelerdeki fillerin ölü konum testi ve otomatik beraberlik sınırı geçmeye devam ediyor. GCC 15.2 ve Clang 20.1.2 ile beş testin tamamı geçti. Kaggle taslak oturumunda `9ebbc6b` sürümü doğrulandı. Beş testin tamamı 2,05 saniyede geçti ve `chess_cli perft 4` beklenen 197.281 düğümü sıfır çıkış koduyla verdi.
 
 ## Açık kabul maddeleri
 
