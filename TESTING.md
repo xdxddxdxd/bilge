@@ -26,7 +26,11 @@ Sonraki Kaggle `Run All` çalıştırması `26591ed` sürümünü doğruladı. 2
 
 Hesaba özgü Kaggle kaynak kotaları paylaşılan çıktıda yer almıyor.
 
+## Karşılıklı at doğrulaması
+
+Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0 1` konumu artık varsayılan 250.000 bütçede her iki hamle sırası için `ongoing` döndürüyor. Önceki 27 yarım hamlelik mat dizisi ayrı regresyon olarak korunuyor. Aynı konumda yarım hamle sayacı 149 olduğunda, otomatik beraberlikten önce mat yolu olmadığı doğrulandı. GCC 15.2 ve Clang 20.1.2 ile beş CTest testinin tamamı geçti. Bu değişikliğin Kaggle çalıştırması bekleniyor.
+
 ## Açık kabul maddeleri
 
-- Ölü konum denetimi bütçeye bağlıdır. Örneğin `chess_cli status --fen "6nk/8/8/8/8/8/8/KN6 w - - 0 1"` varsayılan 250.000 bütçede ve 4.000.000 bütçeye kadar denenen aramalarda `undetermined` ve çıkış kodu 2 verdi. Aynı konumdan ulaşılan 27 yarım hamlelik yasal mat dizisi komut satırında doğrulandı ve kural testine eklendi. Açık kabul maddesi, denetimin bu tanığı başlangıç konumundan otomatik olarak bulabilmesidir. Genel konum doğrulaması açık. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. At ve filin karşılıklı bulunduğu `5b1k/8/8/8/8/8/8/KN6 w - - 0 1` örneği varsayılan bütçede `undetermined` ve çıkış kodu 2 veriyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.

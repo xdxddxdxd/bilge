@@ -1,7 +1,10 @@
 #include "chess/game.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <queue>
 #include <random>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -116,6 +119,197 @@ bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t
     return false;
 }
 
+// The slots are white king, white knight, black king and black knight.
+using KnightSquares = std::array<Square, 4>;
+
+std::optional<KnightSquares> opposed_knights(const Position& position) {
+    KnightSquares squares{no_square, no_square, no_square, no_square};
+    for (Square square = 0; square < no_square; ++square) {
+        const auto piece = position.piece_at(square);
+        if (piece.type == PieceType::none) {
+            continue;
+        }
+        if (piece.type != PieceType::king && piece.type != PieceType::knight) {
+            return std::nullopt;
+        }
+        const std::size_t slot = (piece.color == Color::white ? 0U : 2U) +
+            (piece.type == PieceType::king ? 0U : 1U);
+        if (squares[slot] != no_square) {
+            return std::nullopt;
+        }
+        squares[slot] = square;
+    }
+    return std::find(squares.begin(), squares.end(), no_square) == squares.end() ?
+        std::optional{squares} : std::nullopt;
+}
+
+int king_distance(Square from, Square to) {
+    return std::max(std::abs(file_of(from) - file_of(to)), std::abs(rank_of(from) - rank_of(to)));
+}
+
+bool knight_attacks(Square from, Square to) {
+    return std::abs(file_of(from) - file_of(to)) * std::abs(rank_of(from) - rank_of(to)) == 2;
+}
+
+std::string knight_layout_fen(const KnightSquares& squares) {
+    constexpr std::array<char, 4> pieces{'K', 'N', 'k', 'n'};
+    std::string fen;
+    for (int rank = 7; rank >= 0; --rank) {
+        int empty = 0;
+        for (int file = 0; file < 8; ++file) {
+            const auto piece = std::find(squares.begin(), squares.end(), square_at(file, rank));
+            if (piece == squares.end()) {
+                ++empty;
+                continue;
+            }
+            if (empty != 0) {
+                fen += static_cast<char>('0' + empty);
+                empty = 0;
+            }
+            fen += pieces[static_cast<std::size_t>(piece - squares.begin())];
+        }
+        if (empty != 0) {
+            fen += static_cast<char>('0' + empty);
+        }
+        if (rank != 0) {
+            fen += '/';
+        }
+    }
+    return fen + " b - - 0 1";
+}
+
+std::optional<KnightSquares> corner_mate_layout() {
+    constexpr auto corner = square_at(0, 0);
+    constexpr std::array neighboring_squares{square_at(0, 1), square_at(1, 0), square_at(1, 1)};
+    constexpr std::array checking_squares{square_at(1, 2), square_at(2, 1)};
+    for (const auto checking_knight : checking_squares) {
+        for (const auto defending_knight : neighboring_squares) {
+            for (int rank = 0; rank <= 2; ++rank) {
+                for (int file = 0; file <= 2; ++file) {
+                    const auto king = square_at(file, rank);
+                    if (king_distance(king, corner) < 2 || king == checking_knight ||
+                        knight_attacks(defending_knight, king)) {
+                        continue;
+                    }
+                    const KnightSquares layout{king, checking_knight, corner, defending_knight};
+                    const auto position = Position::from_fen(knight_layout_fen(layout));
+                    if (position.in_check(position.turn()) && !position.has_legal_move()) {
+                        return layout;
+                    }
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+// Distance only orders the witness search. Every edge is a generated legal
+// move, and the witness must end at a position verified as checkmate.
+int layout_distance(const KnightSquares& board, const KnightSquares& target) {
+    int distance = 0;
+    for (const auto slot : {0U, 2U}) {
+        distance += king_distance(board[slot], target[slot]);
+        const auto from = board[slot + 1];
+        const auto to = target[slot + 1];
+        const int taxi = std::abs(file_of(from) - file_of(to)) +
+            std::abs(rank_of(from) - rank_of(to));
+        distance += (taxi + 2) / 3;
+    }
+    return distance;
+}
+
+KnightSquares nearest_mate_layout(const KnightSquares& start, const KnightSquares& corner) {
+    auto nearest = corner;
+    int best = layout_distance(start, nearest);
+    for (unsigned symmetry = 0; symmetry < 8; ++symmetry) {
+        auto target = corner;
+        for (auto& square : target) {
+            int file = file_of(square);
+            int rank = rank_of(square);
+            if ((symmetry & 1U) != 0) {
+                std::swap(file, rank);
+            }
+            square = square_at((symmetry & 2U) != 0 ? 7 - file : file,
+                (symmetry & 4U) != 0 ? 7 - rank : rank);
+        }
+        for (unsigned color = 0; color < 2; ++color) {
+            const auto distance = layout_distance(start, target);
+            if (distance < best) {
+                nearest = target;
+                best = distance;
+            }
+            std::swap(target[0], target[2]);
+            std::swap(target[1], target[3]);
+        }
+    }
+    return nearest;
+}
+
+bool opposed_knights_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
+    const auto squares = opposed_knights(start);
+    if (budget == 0 || !squares) {
+        return false;
+    }
+    const auto corner = corner_mate_layout();
+    if (!corner) {
+        return false;
+    }
+    const auto target = nearest_mate_layout(*squares, *corner);
+
+    struct Candidate {
+        Position position;
+        KnightSquares squares;
+        int score;
+        std::size_t order;
+    };
+    const auto lower_priority = [](const Candidate& left, const Candidate& right) {
+        return std::tie(left.score, left.order) > std::tie(right.score, right.order);
+    };
+    std::priority_queue<Candidate, std::vector<Candidate>, decltype(lower_priority)>
+        frontier(lower_priority);
+    std::unordered_set<std::string> seen{start.repetition_key()};
+    std::size_t order = 0;
+    frontier.push({start, *squares, layout_distance(*squares, target), order++});
+
+    while (budget != 0 && !frontier.empty()) {
+        const auto current = frontier.top();
+        frontier.pop();
+        --budget;
+        const auto& position = current.position;
+        const auto moves = position.legal_moves();
+        if (moves.empty()) {
+            if (position.in_check(position.turn())) {
+                return true;
+            }
+            continue;
+        }
+
+        // The visited set makes each witness path repetition-free. Only
+        // occurrences from before the search can cause a fivefold draw.
+        const auto prior = history.find(position.repetition_key());
+        if (position.halfmove_clock() >= 150 ||
+            (current.order != 0 && prior != history.end() && prior->second >= 4)) {
+            continue;
+        }
+        const int depth = static_cast<int>(position.halfmove_clock() - start.halfmove_clock());
+        for (const auto move : moves) {
+            if (position.is_capture(move)) {
+                continue;
+            }
+            auto next = position;
+            (void)next.make_generated_move(move);
+            if (!seen.insert(next.repetition_key()).second) {
+                continue;
+            }
+            auto next_squares = current.squares;
+            *std::find(next_squares.begin(), next_squares.end(), move.from) = move.to;
+            const auto score = depth + 1 + 4 * layout_distance(next_squares, target);
+            frontier.push({std::move(next), next_squares, score, order++});
+        }
+    }
+    return false;
+}
+
 struct Frame {
     Undo via;
     std::string key;
@@ -196,7 +390,13 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     if (shallow_mate(position, counts, 4, witness_budget)) {
         return MateReachability::possible;
     }
-    const auto deep_budget = reserved_for_exact + witness_budget;
+    const auto remaining = reserved_for_exact + witness_budget;
+    auto knight_budget = std::min(remaining / 4, std::size_t{8'192});
+    const auto initial_knight_budget = knight_budget;
+    if (opposed_knights_mate(position, repetitions, knight_budget)) {
+        return MateReachability::possible;
+    }
+    const auto deep_budget = remaining - initial_knight_budget + knight_budget;
     auto sample_budget = std::min(deep_budget / 2, std::size_t{16'384});
     const auto exact_budget = deep_budget - sample_budget;
     if (sampled_mate(position, repetitions, sample_budget)) {

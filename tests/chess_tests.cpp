@@ -220,6 +220,16 @@ void game_rules() {
     require(two_knights.status().termination == Termination::ongoing, "two knights can deliver a cooperative mate");
 
     Game opposed_knights(Position::from_fen("6nk/8/8/8/8/8/8/KN6 w - - 0 1"));
+    require(opposed_knights.status().termination == Termination::ongoing,
+        "opposed knights can be resolved from the starting position");
+
+    const Game opposite_turn(Position::from_fen("6nk/8/8/8/8/8/8/KN6 b - - 0 1"));
+    require(opposite_turn.status().termination == Termination::ongoing,
+        "opposed knights are resolved when the other side starts");
+    const Game deadline(Position::from_fen("6nk/8/8/8/8/8/8/KN6 w - - 149 76"));
+    require(deadline.status().termination == Termination::dead_position,
+        "a mating witness cannot extend past an automatic draw");
+
     constexpr std::array<std::string_view, 27> mating_witness{
         "a1a2", "g8f6", "a2a3", "f6d7", "a3a4", "h8g8", "a4a5", "g8f8", "b1c3",
         "f8e8", "c3d5", "e8d8", "d5b6", "d8c7", "a5b5", "c7b8", "b5c6", "b8a7",
