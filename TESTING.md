@@ -270,3 +270,11 @@ Kaggle koşusu tohum `1` ve sıfır SGD adımıyla `phase3-943c5324f00c-seed-1.b
 Kaggle not defterindeki `RUN_ACCEPTANCE_TESTS = True` ayarı dört plan belgesini kontrol eder ve tek bir kaynak commit'inden bütün test hedeflerini derler. 11 kural ve derin Perft testinin ardından bağımsız yasal hamle karşılaştırması, arama testi, model testi ve başlangıç checkpoint'i gidiş-dönüşü çalışır. Başarı satırı `Aşama 0–3 toplu doğrulaması geçti` olur. Rapor `acceptance-<commit>.log`, karşılaştırma ayrıntıları `legal-moves-<commit>.json` dosyasına yazılır.
 
 Genel ölü konum doğrulaması açık bir kural maddesidir. Aşama 4'ün ilk self-play koşusundan önce özel arşive örnek aktarım ve kesinti sonrası geri yükleme ayrıca doğrulanır.
+
+### Kaggle toplu koşu sonucu
+
+`acceptance-7b5afe68971e.log` raporunda `7b5afe68971e59f2037d9570ad3f997b2ebedb78` sürümü GCC 13.3.0 ile tek derlemeden doğrulandı. Dört plan belgesi bulundu ve 13 CTest hedefinin tamamı geçti. Toplam koşu süresi 150,64 saniye oldu.
+
+- Aşama 1'in 11 hedefi 47,05 saniyede geçti. 242 at ve 104 ölü konum örneğinin tamamı beklenen sonuca ulaştı.
+- Bağımsız karşılaştırmada 287.371 konum ve 11.284.723 yasal hamle eşleşti. Hamle sonrası FEN ve geri alma denetimi 260.416 kez geçti. Karşılaştırma 77,62 saniye sürdü.
+- Aşama 2 arama testi 6,31 saniyede, Aşama 3 model testi 0,58 saniyede geçti. Tohum `1` ile üretilen checkpoint, ilk Kaggle model dosyasıyla aynı SHA-256 özetini verdi. [Başlangıç modeli](MODEL_HISTORY.md#ilk-başlangıç-modeli)
