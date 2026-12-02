@@ -36,7 +36,7 @@ Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0
 
 ## Üç hafif taşlı konumlar
 
-Önceki sürümün belirsiz bıraktığı fil ve ata karşı fil, fil ve ata karşı at, ayrıca çıplak şaha karşı farklı renk karelere erişebilen üç fil örnekleri varsayılan 250.000 bütçede `ongoing` döndürüyor. Test paketi fil ve ata karşı fil örneğinde iki hamle sırasını, çıplak şaha karşı üç atı, aynı renk karelerde kalan üç filin ölü konumunu ve 149 yarım hamlede sona eren örneği de kapsıyor. GCC 15.2 ve Clang 20.1.2 ile beş testin tamamı geçti. Bu sürümün Kaggle doğrulaması bekleniyor.
+Önceki sürümün belirsiz bıraktığı fil ve ata karşı fil, fil ve ata karşı at, ayrıca çıplak şaha karşı farklı renk karelere erişebilen üç fil örnekleri varsayılan 250.000 bütçede `ongoing` döndürüyor. Test paketi fil ve ata karşı fil örneğinde iki hamle sırasını, çıplak şaha karşı üç atı, aynı renk karelerde kalan üç filin ölü konumunu ve 149 yarım hamlede sona eren örneği de kapsıyor. GCC 15.2 ve Clang 20.1.2 ile beş testin tamamı geçti. Kaggle taslak oturumunda `faf7e5b` sürümü GCC 13.3.0 ile derlendi. Beş testin tamamı 1,82 saniyede geçti ve `chess_cli perft 4` beklenen 197.281 düğümü sıfır çıkış koduyla verdi.
 
 ## Açık kabul maddeleri
 
