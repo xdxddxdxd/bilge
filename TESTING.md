@@ -116,9 +116,11 @@ Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0
 
 ## Altı ve daha fazla at içeren konumlar
 
-Güncellenen kural motoru, önceki Kaggle taramasında belirsiz kalan 34 FEN'in tamamında varsayılan 250.000 bütçeyle yasal bir mat yolu buldu. Ayrı izlenen altı atlı örnek de `ongoing` döndürdü. Hızlı kural testi üç yeni mat örneğini ve 149 yarım hamle sayacının getirdiği otomatik beraberlik sınırını kapsıyor. GCC 15.2 ve Clang 20.1.2 ile beş hızlı testin tamamı geçti. Güncellenen sürümün 242 konumluk tam taraması Kaggle'da doğrulama bekliyor.
+Güncellenen kural motoru, önceki Kaggle taramasında belirsiz kalan 34 FEN'in tamamında varsayılan 250.000 bütçeyle yasal bir mat yolu buldu. Ayrı izlenen altı atlı örnek de `ongoing` döndürdü. Hızlı kural testi üç yeni mat örneğini ve 149 yarım hamle sayacının getirdiği otomatik beraberlik sınırını kapsıyor. GCC 15.2 ve Clang 20.1.2 ile beş hızlı testin tamamı geçti.
+
+Kaggle'da paylaşılan takip çalıştırması GCC 13.3.0 ile derlendi. At taraması 15,31 saniyede 242 örneğin 242'sini beklenen biçimde sınıflandırdı ve hiçbir belirsiz sonuç vermedi. Ayrı altı at örneği de `ongoing` döndürdü. Dört derin Perft testi dahil `extended` etiketli beş testin tamamı 39,83 saniyede geçti. CTest çıkış kodu 0 oldu. Paylaşılan çıktı kaynak commit kimliğini içermiyor.
 
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması ve güncellenen sürümde toplu at taraması açık. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Toplu at taraması geçti. Bir sonraki kapsam, karışık at–fil oyun sonları ve kilitli piyon konumları için daha geniş bir test kümesidir. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
