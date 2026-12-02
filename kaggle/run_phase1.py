@@ -86,6 +86,7 @@ def main():
             run_logged(report, ["cmake", "--build", str(build), "--parallel", str(jobs)])
             output = run_logged(report, [
                 "ctest", "--test-dir", str(build), "--no-tests=error", "--verbose",
+                "-L", "^(quick|extended)$",
             ])
             verify_results(output)
         except (OSError, subprocess.CalledProcessError, ValueError) as error:

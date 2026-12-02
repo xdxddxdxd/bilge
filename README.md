@@ -6,7 +6,7 @@ Türkiye çıkışlı özgün bir C++20 satranç motoru. İlk teslim standart sa
 
 ## Derleme
 
-Kaggle'da özel not defteriyle, Linux'ta C++20 derleyicisi ve CMake ile çalışır.
+Windows ve Linux'ta C++20 derleyicisi ve CMake ile CPU üzerinde çalışır. Tam yerel doğrulama komutları [TESTING.md](TESTING.md#yerel-cpu-ile-tam-doğrulama) dosyasındadır.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -19,8 +19,11 @@ ctest --test-dir build -L quick --output-on-failure
 ./build/chess_cli legal
 ./build/chess_cli fen
 ./build/chess_cli status --moves g1f3 g8f6 f3g1 f6g8
+./build/chess_cli search --moves e2e4 e7e5
 ./build/chess_cli pgn validate maclar.pgn
 ./build/chess_cli pgn normalize maclar.pgn
 ```
 
-`perft`, `legal`, `fen` ve `status` komutları `--fen "FEN"` kabul eder. `status`, oynanmış hamleleri `--moves` ardından standart koordinat gösterimiyle alır. `status` ve PGN komutlarında `--dead-budget N` ölü konum arama bütçesini değiştirir. Geçerli komutlarda çıkış kodu 0, geçersiz girdide 1, kesinleştirilemeyen bir kural durumunda 2 olur. `status --intended MOVE`, hamleyi oynamadan doğabilecek beraberlik talebini gösterir. C++ kütüphanesinin herkese açık başlıkları `include/chess` altındadır.
+`perft`, `legal`, `fen`, `status` ve `search` komutları `--fen "FEN"` kabul eder. `status` ve `search`, oynanmış hamleleri `--moves` ardından standart koordinat gösterimiyle alır. `status`, `search` ve PGN komutlarında `--dead-budget N` ölü konum arama bütçesini değiştirir. Geçerli komutlarda çıkış kodu 0, geçersiz girdide 1, kesinleştirilemeyen bir kural durumunda 2 olur. `status --intended MOVE`, hamleyi oynamadan doğabilecek beraberlik talebini gösterir. C++ kütüphanesinin herkese açık başlıkları `include/chess` altındadır.
+
+`search`, 3 yarım hamlelik Alpha-Beta aramasının düğüm sayısını, hamle sırası kendisinde olan tarafın puanını ve seçilen eylemi yazar. `bestmove` oynanacak hamleyi gösterir. `action=claim_draw`, varsa beraberlik talebinde bildirilecek hamleyi `intended` alanında verir. `action=none` bitmiş oyunu, `search=undetermined` ise kesinleştirilemeyen kural durumunu gösterir.

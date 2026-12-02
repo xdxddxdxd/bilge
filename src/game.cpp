@@ -327,14 +327,18 @@ std::optional<MinorLayout> nearest_minor_mate(const MinorSetup& setup) {
     return target.layout;
 }
 
+enum class WitnessMoves { keep_pawns_fixed, allow_pawn_advances };
+
 // The layout and score choose which legal line to visit first. The move
 // generator and the game's automatic endings determine whether it is a proof.
 template <class Layout, class Estimate, class Update>
 bool guided_mate(const Position& start, const Repetitions& history, std::size_t& budget,
-    const Layout& initial, const Estimate& estimate, const Update& update) {
+    const Layout& initial, const Estimate& estimate, const Update& update,
+    WitnessMoves witness_moves = WitnessMoves::keep_pawns_fixed) {
     struct Candidate {
         Position position;
         Layout layout;
+        int depth;
         int score;
         std::size_t order;
     };
@@ -345,7 +349,7 @@ bool guided_mate(const Position& start, const Repetitions& history, std::size_t&
         frontier(lower_priority);
     std::unordered_set<std::string> seen{start.repetition_key()};
     std::size_t order = 0;
-    frontier.push({start, initial, estimate(initial), order++});
+    frontier.push({start, initial, 0, estimate(initial), order++});
 
     while (budget != 0 && !frontier.empty()) {
         const auto current = frontier.top();
@@ -367,11 +371,10 @@ bool guided_mate(const Position& start, const Repetitions& history, std::size_t&
             (current.order != 0 && prior != history.end() && prior->second >= 4)) {
             continue;
         }
-        const int depth = static_cast<int>(position.halfmove_clock() - start.halfmove_clock());
         for (const auto move : moves) {
             const auto piece = position.piece_at(move.from);
-            // Keep the halfmove clock monotonic and any blocked pawns fixed.
-            if (piece.type == PieceType::pawn || position.is_capture(move)) {
+            if (position.is_capture(move) ||
+                (piece.type == PieceType::pawn && witness_moves == WitnessMoves::keep_pawns_fixed)) {
                 continue;
             }
             auto next = position;
@@ -381,8 +384,9 @@ bool guided_mate(const Position& start, const Repetitions& history, std::size_t&
             }
             auto layout = current.layout;
             update(layout, move, piece);
-            const auto score = depth + 1 + 4 * estimate(layout);
-            frontier.push({std::move(next), std::move(layout), score, order++});
+            const auto depth = current.depth + 1;
+            const auto score = depth + 4 * estimate(layout);
+            frontier.push({std::move(next), std::move(layout), depth, score, order++});
         }
     }
     return false;
@@ -715,6 +719,123 @@ bool crowded_mixed_mate(const Position& start, const Repetitions& history, std::
     return false;
 }
 
+struct EndgamePiece {
+    Piece piece;
+    Square square = no_square;
+};
+
+struct SmallEndgame {
+    std::array<Square, 2> kings{};
+    std::array<EndgamePiece, 4> pieces{};
+};
+
+std::optional<SmallEndgame> small_endgame(const Position& position) {
+    SmallEndgame layout;
+    std::size_t count = 0;
+    bool has_pawn_or_major = false;
+    for (Square square = 0; square < no_square; ++square) {
+        const auto piece = position.piece_at(square);
+        if (piece.type == PieceType::none) {
+            continue;
+        }
+        if (piece.type == PieceType::king) {
+            layout.kings[king_slot(piece.color)] = square;
+            continue;
+        }
+        if (count == layout.pieces.size()) {
+            return std::nullopt;
+        }
+        layout.pieces[count++] = {piece, square};
+        has_pawn_or_major = has_pawn_or_major || piece.type == PieceType::pawn ||
+            piece.type == PieceType::queen || piece.type == PieceType::rook;
+    }
+    if (!has_pawn_or_major) {
+        return std::nullopt;
+    }
+    return layout;
+}
+
+int major_piece_distance(PieceType type, Square from, Square to) {
+    if (from == to) {
+        return 0;
+    }
+    const int files = std::abs(file_of(from) - file_of(to));
+    const int ranks = std::abs(rank_of(from) - rank_of(to));
+    return files == 0 || ranks == 0 || (type == PieceType::queen && files == ranks) ? 1 : 2;
+}
+
+int major_mate_distance(const SmallEndgame& layout, EndgamePiece major) {
+    const auto attacking_king = layout.kings[king_slot(major.piece.color)];
+    const auto defending_king = layout.kings[king_slot(opponent(major.piece.color))];
+    int distance = 64;
+    for (const auto corner : corners) {
+        const auto inward = [corner](int file, int rank) {
+            return square_at(file_of(corner) == 0 ? file : 7 - file,
+                rank_of(corner) == 0 ? rank : 7 - rank);
+        };
+        const auto candidate = [&](Square king, Square piece) {
+            return 2 * (king_distance(attacking_king, king) + king_distance(defending_king, corner)) +
+                major_piece_distance(major.piece.type, major.square, piece);
+        };
+        if (major.piece.type == PieceType::queen) {
+            const auto target = inward(1, 1);
+            distance = std::min({distance, candidate(inward(2, 1), target),
+                candidate(inward(1, 2), target), candidate(inward(2, 2), target)});
+        } else {
+            distance = std::min({distance, candidate(inward(1, 2), inward(4, 0)),
+                candidate(inward(2, 1), inward(0, 4))});
+        }
+    }
+    return distance;
+}
+
+int small_endgame_distance(const SmallEndgame& layout) {
+    int distance = 64;
+    for (const auto piece : layout.pieces) {
+        if (piece.piece.type == PieceType::pawn) {
+            const int rank = rank_of(piece.square);
+            const int steps = piece.piece.color == Color::white ? 7 - rank : rank;
+            // Promoting is preferred to waiting on a pawn target. After
+            // promotion the estimate follows the king and major piece.
+            distance = std::min(distance, 40 + 2 * steps);
+        } else if (piece.piece.type == PieceType::queen || piece.piece.type == PieceType::rook) {
+            distance = std::min(distance, major_mate_distance(layout, piece));
+        }
+    }
+    return distance;
+}
+
+bool small_endgame_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
+    if (budget == 0) {
+        return false;
+    }
+    const auto initial = small_endgame(start);
+    if (!initial) {
+        return false;
+    }
+    return guided_mate(start, history, budget, *initial, small_endgame_distance,
+        [](SmallEndgame& layout, Move move, Piece piece) {
+            auto from = move.from;
+            auto to = move.to;
+            if (piece.type == PieceType::king) {
+                layout.kings[king_slot(piece.color)] = to;
+                const int files = file_of(to) - file_of(from);
+                if (std::abs(files) != 2) {
+                    return;
+                }
+                const int rank = rank_of(from);
+                from = square_at(files > 0 ? 7 : 0, rank);
+                to = square_at(files > 0 ? 5 : 3, rank);
+            }
+            const auto tracked = std::find_if(layout.pieces.begin(), layout.pieces.end(),
+                [from](const EndgamePiece& entry) { return entry.square == from; });
+            tracked->square = to;
+            if (move.promotion != PieceType::none) {
+                tracked->piece.type = move.promotion;
+            }
+        }, WitnessMoves::allow_pawn_advances);
+}
+
 struct Frame {
     Undo via;
     std::string key;
@@ -838,14 +959,15 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
         witness_budget -= grant - pawn_budget;
     }
     const auto remaining = reserved_for_exact + witness_budget;
-    auto minor_budget = std::min(remaining / 4, std::size_t{8'192});
-    const auto initial_minor_budget = minor_budget;
-    if (sparse_minor_mate(position, repetitions, minor_budget) ||
-        crowded_knight_mate(position, repetitions, minor_budget) ||
-        crowded_mixed_mate(position, repetitions, minor_budget)) {
+    auto guided_budget = std::min(remaining / 4, std::size_t{8'192});
+    const auto initial_guided_budget = guided_budget;
+    if (sparse_minor_mate(position, repetitions, guided_budget) ||
+        crowded_knight_mate(position, repetitions, guided_budget) ||
+        crowded_mixed_mate(position, repetitions, guided_budget) ||
+        small_endgame_mate(position, repetitions, guided_budget)) {
         return MateReachability::possible;
     }
-    const auto deep_budget = remaining - initial_minor_budget + minor_budget;
+    const auto deep_budget = remaining - initial_guided_budget + guided_budget;
     auto sample_budget = std::min(deep_budget / 2, std::size_t{16'384});
     const auto exact_budget = deep_budget - sample_budget;
     if (sampled_mate(position, repetitions, sample_budget)) {

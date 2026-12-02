@@ -1,0 +1,162 @@
+#include "chess/notation.hpp"
+#include "chess/search.hpp"
+
+#include <algorithm>
+#include <iostream>
+#include <stdexcept>
+#include <string_view>
+
+namespace {
+
+using namespace chess;
+
+void require(bool condition, std::string_view message) {
+    if (!condition) {
+        throw std::runtime_error(std::string(message));
+    }
+}
+
+bool any_claim(DrawClaims claims) {
+    return claims.threefold || claims.fifty_moves;
+}
+
+struct Reference {
+    const Evaluator& evaluate;
+    std::size_t nodes = 0;
+
+    // Simple Minimax with white as the maximizer and no pruning.
+    int minimax(const Game& game, unsigned ply) {
+        ++nodes;
+        const bool at_limit = ply == search_depth;
+        const auto status = game.status(at_limit && !evaluate ? 0 : default_dead_budget);
+        if (status.winner) {
+            const auto mate = search_mate_score - static_cast<int>(ply);
+            return *status.winner == Color::white ? mate : -mate;
+        }
+        if (status.terminal() || (at_limit && !evaluate)) {
+            return 0;
+        }
+        require(status.termination == Termination::ongoing, "reference position must be resolved");
+
+        const auto legal = game.position().legal_moves();
+        const bool claim = any_claim(status.claims) || std::ranges::any_of(legal, [&](Move move) {
+            return any_claim(game.draw_claims_after(move, 0));
+        });
+        const bool maximize = game.position().turn() == Color::white;
+        const auto select = [maximize](int first, int second) {
+            return maximize ? std::max(first, second) : std::min(first, second);
+        };
+        if (at_limit) {
+            const auto evaluation = evaluate(game.position());
+            const auto white_score = maximize ? evaluation : -evaluation;
+            return claim ? select(white_score, 0) : white_score;
+        }
+
+        int best = claim ? 0 : (maximize ? -search_mate_score : search_mate_score);
+        for (const auto move : legal) {
+            auto child = game;
+            require(child.replay(move), "reference must apply legal move");
+            best = select(best, minimax(child, ply + 1));
+        }
+        return best;
+    }
+};
+
+SearchResult compare_with_minimax(const Game& game, const Evaluator& evaluate = {}) {
+    Reference reference{evaluate};
+    const auto white_score = reference.minimax(game, 0);
+    const auto expected = game.position().turn() == Color::white ? white_score : -white_score;
+    const auto actual = search(game, evaluate);
+    const auto repeated = search(game, evaluate);
+    require(actual.score == expected && !actual.unresolved_fen, "Negamax and Minimax scores must agree");
+    require(actual.action == repeated.action && actual.score == repeated.score &&
+        actual.nodes == repeated.nodes, "search must repeat action, score and node count");
+    require(actual.nodes <= reference.nodes, "pruning must not visit more nodes than Minimax");
+    std::cout << "Minimax nodes=" << reference.nodes << " alpha-beta nodes=" << actual.nodes << '\n';
+    return actual;
+}
+
+void terminal_positions() {
+    const Game mate(Position::from_fen("7k/6Q1/5K2/8/8/8/8/8 b - - 150 1"));
+    const auto mate_result = search(mate);
+    require(mate_result.score == -search_mate_score && !mate_result.action && mate_result.nodes == 1,
+        "checkmate must take precedence over the automatic move limit");
+
+    for (const auto fen : {"7k/5K2/6Q1/8/8/8/8/8 b - - 0 1",
+        "7k/8/8/8/8/8/8/K7 w - - 0 1", "7k/8/8/8/8/8/Q7/K7 w - - 150 1"}) {
+        const auto draw = search(Game(Position::from_fen(fen)));
+        require(draw.score == 0 && !draw.action && draw.nodes == 1, "automatic draw must end search");
+    }
+
+    const Game can_mate(Position::from_fen("7k/8/5KQ1/8/8/8/8/8 w - - 149 1"));
+    const auto result = compare_with_minimax(can_mate);
+    require(result.score == search_mate_score - 1 && result.action == SearchAction{*parse_coordinate("g6g7")},
+        "mate must beat an available draw claim");
+
+    const Game mate_in_two(Position::from_fen("7k/8/5K2/8/8/8/8/Q7 w - - 0 1"));
+    require(compare_with_minimax(mate_in_two).score == search_mate_score - 3,
+        "a forced mate on the third ply must be detected at the depth limit");
+}
+
+void draw_claims_and_history() {
+    const Game can_announce(Position::from_fen("7k/8/8/8/8/8/Q7/K7 w - - 99 1"));
+    const auto fifty = search(can_announce);
+    require(fifty.score == 0 && fifty.action.has_value(), "fifty-move draw must have value zero");
+    const auto* claim = std::get_if<DrawClaimAction>(&*fifty.action);
+    require(claim && claim->claim == Claim::fifty_moves && claim->intended,
+        "fifty-move draw must carry its intended move");
+    auto adjudicated = can_announce;
+    require(adjudicated.claim_draw(claim->claim, claim->intended) &&
+        adjudicated.position() == can_announce.position(), "a draw claim must not play its intended move");
+
+    Game repetition(Position::from_fen("7k/8/8/8/8/8/Q7/K7 w - - 0 1"));
+    for (const auto move : {"a2b2", "h8g8", "b2a2", "g8h8", "a2b2", "h8g8", "b2a2"}) {
+        require(repetition.replay(*parse_coordinate(move)), "repetition fixture must replay");
+    }
+    const auto before = repetition.position();
+    const auto before_count = repetition.repetition_count();
+    const auto threefold_move = *parse_coordinate("g8h8");
+    const auto prospective = search(repetition);
+    require(prospective.score == 0 &&
+        prospective.action == SearchAction{DrawClaimAction{Claim::threefold, threefold_move}},
+        "search must find a threefold draw claim based on the complete move history");
+    require(repetition.position() == before && repetition.ply_count() == 7 &&
+        repetition.repetition_count() == before_count, "search must preserve the caller's game");
+
+    require(repetition.replay(threefold_move), "the announced move is also legal to play");
+    const auto current = search(repetition);
+    require(current.score == 0 && current.action == SearchAction{DrawClaimAction{Claim::threefold, std::nullopt}},
+        "an existing threefold claim needs no intended move");
+}
+
+void evaluator_and_unknown() {
+    const Game black_to_move(Position::from_fen("4Q2k/5K2/8/8/8/8/8/8 b - - 0 1"));
+    const auto zero = compare_with_minimax(black_to_move);
+    require(zero.score == 0 && zero.action && std::holds_alternative<Move>(*zero.action),
+        "the zero evaluator must choose a legal move in an ongoing game");
+
+    const Evaluator advantage = [](const Position& position) {
+        return position.turn() == Color::white ? 37 : -37;
+    };
+    require(compare_with_minimax(black_to_move, advantage).score == -37,
+        "an advantage for white must be scored from black's perspective at the root");
+
+    const auto unknown = search(black_to_move, {}, 0);
+    require(!unknown.score && !unknown.action && unknown.nodes == 1 &&
+        unknown.unresolved_fen == black_to_move.position().fen(),
+        "inconclusive rules must propagate as an unresolved search");
+}
+
+} // namespace
+
+int main() {
+    try {
+        terminal_positions();
+        draw_claims_and_history();
+        evaluator_and_unknown();
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

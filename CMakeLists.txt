@@ -4,7 +4,7 @@ include(CTest)
 option(CHESS_EXTENDED_TESTS "Enable deep Perft and endgame tests" OFF)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(chess src/position.cpp src/game.cpp src/notation.cpp)
+add_library(chess src/position.cpp src/game.cpp src/notation.cpp src/search.cpp)
 target_include_directories(chess PUBLIC include)
 target_compile_features(chess PUBLIC cxx_std_20)
 add_executable(chess_cli src/main.cpp)
@@ -32,6 +32,16 @@ if(BUILD_TESTING)
     add_test(NAME chess_cli_pgn COMMAND chess_cli pgn validate "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/variations.pgn")
     set_tests_properties(chess_perft chess_rules chess_notation chess_cli_perft chess_cli_pgn
         PROPERTIES LABELS quick)
+
+    add_executable(chess_search_tests tests/search_tests.cpp)
+    target_link_libraries(chess_search_tests PRIVATE chess)
+    enable_warnings(chess_search_tests)
+    add_test(NAME chess_search COMMAND chess_search_tests)
+    set_tests_properties(chess_search PROPERTIES LABELS search)
+
+    add_executable(chess_legal_probe EXCLUDE_FROM_ALL tests/legal_probe.cpp)
+    target_link_libraries(chess_legal_probe PRIVATE chess)
+    enable_warnings(chess_legal_probe)
 
     if(CHESS_EXTENDED_TESTS)
         add_executable(chess_knight_endgames tests/knight_endgames.cpp)

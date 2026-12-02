@@ -12,7 +12,7 @@ Proje yöneticisinin [ana talimatı](docs/PROJECT_BRIEF.md) bağlayıcıdır. Bu
 
 - Tahta ve FEN, hamle üretimi ve uygulama/geri alma, maç geçmişi ve beraberlikler, SAN/PGN, komut satırı ve testler sırasıyla teslim edilir.
 - Kabul ölçütü, referans Perft sayıları, özel kurallar, ölü konumlar, geçmişin restorasyonu ve gösterimlerin gidiş-dönüş testleridir. Ölü konum kesinleştirilemiyorsa durum belirlenemedi olarak bildirilir ve genel kural doğrulaması açık kalır.
-- Küçük değişikliklerin hızlı testleri yerelde yürütülür. Aşama doğrulamasında Linux derlemesi ve derin Perft paketi Kaggle'da çalıştırılır. [Test akışı](TESTING.md)
+- Hızlı testler PC'de, Aşama 1'in derin testleri ve Aşama 2'nin Minimax karşılaştırması Kaggle'da çalıştırılır. Kaggle sonuçları kaynak commit'iyle birlikte GitHub'daki test kaydına eklenir. [Test akışı](TESTING.md)
 - Aramaya geçiş, Aşama 1 kabul koşullarının karşılanmasına bağlıdır.
 
 ## Aşama 2 — Arama
