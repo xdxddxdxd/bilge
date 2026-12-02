@@ -21,10 +21,18 @@ Derin paket dört referans sayımı ekler. Başlangıç konumunda 6 ply için 11
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCHESS_EXTENDED_TESTS=ON
 cmake --build build --parallel
-ctest --test-dir build -L extended --output-on-failure
+ctest --test-dir build -L extended --verbose
 ```
 
-Kaggle not defterinde `RUN_EXTENDED_TESTS = True` ayarıyla hızlı ve derin paket birlikte çalışır.
+Kaggle not defterinde `RUN_EXTENDED_TESTS = True` ayarıyla hızlı ve derin paket birlikte çalışır. Derin paket dört Perft testine ek olarak toplu at konumu taramasını içerir.
+
+### Toplu at konumu taraması
+
+Her renk için 0 ile 10 at arasındaki 121 taş sayısı eşleşmesi, her iki hamle sırasıyla toplam 242 örnek üretir. Ölü konum örnekleri çıplak şahlar ile tek atlı konumlardır. Diğer örneklerde 12 veya 13 yarım hamlelik yasal bir devamın gerçekten mat olduğu yeniden oynatılarak doğrulanır. Daha önce belirsiz kalan altı atlı konum da ayrı bir gözlem satırında gösterilir.
+
+`Knight endgames:` satırı çözülen ve belirsiz kalan örnek sayılarını verir. Sonucu belirlenemeyen örneklerin FEN'leri `undetermined` satırlarında çıkar. Böyle bir durumda CTest taramayı `Skipped` olarak işaretler. Beklenen sonuçla çelişen sınıflandırma ise test hatasıdır.
+
+Yerelde 242 örneğin üretimi ve mat dizilerinin yeniden oynatılması doğrulandı. Hızlı sınıflandırma denemesinde 18 örneğin tamamı çözüldü. 242 konumun tam sınıflandırması Kaggle çalıştırmasına ayrıldı.
 
 Bu ayrımın doğrulamasında GCC ve Clang ile beş hızlı test geçti. Derin profilin dört testi kaydedildi ve kale ve piyon oyun sonu 6 ply'da 11.030.083 düğümle yerelde doğrulandı. Tam derin paketin Kaggle çalıştırması aşama doğrulamasında yapılacak.
 
