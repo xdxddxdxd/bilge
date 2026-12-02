@@ -1,4 +1,5 @@
 #include "chess/notation.hpp"
+#include "chess/search.hpp"
 
 #include <charconv>
 #include <fstream>
@@ -48,11 +49,12 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
         };
         if (arg == "--fen" && command != "pgn") {
             options.fen = value();
-        } else if (arg == "--dead-budget" && (command == "status" || command == "pgn")) {
+        } else if (arg == "--dead-budget" &&
+            (command == "status" || command == "pgn" || command == "search")) {
             options.dead_budget = read_number<std::size_t>(value(), "dead-position budget");
         } else if (arg == "--intended" && command == "status") {
             options.intended = read_move(value());
-        } else if (arg == "--moves" && command == "status") {
+        } else if (arg == "--moves" && (command == "status" || command == "search")) {
             const auto previous = options.moves.size();
             while (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
                 options.moves.push_back(read_move(argv[++i]));
@@ -110,6 +112,43 @@ int show_status(Position position, const Options& options) {
     return status.termination == Termination::undetermined || uncertain_history ? 2 : 0;
 }
 
+int show_search(Position position, const Options& options) {
+    Game game(position);
+    for (const auto move : options.moves) {
+        const auto status = game.status(options.dead_budget);
+        if (status.termination == Termination::undetermined) {
+            std::cout << "search=undetermined\nfen=" << game.position().fen() << '\n';
+            return 2;
+        }
+        if (status.terminal() || !game.replay(move)) {
+            throw std::invalid_argument("illegal move or game already finished: " + coordinate(move));
+        }
+    }
+
+    const auto result = search(game, {}, options.dead_budget);
+    std::cout << "depth=" << search_depth << '\n';
+    std::cout << "nodes=" << result.nodes << '\n';
+    if (!result.score) {
+        std::cout << "search=undetermined\nfen=" << *result.unresolved_fen << '\n';
+        return 2;
+    }
+
+    std::cout << "score=" << *result.score << '\n';
+    if (!result.action) {
+        std::cout << "action=none\n";
+    } else if (const auto* move = std::get_if<Move>(&*result.action)) {
+        std::cout << "action=move\nbestmove=" << coordinate(*move) << '\n';
+    } else {
+        const auto& claim = std::get<DrawClaimAction>(*result.action);
+        std::cout << "action=claim_draw\nclaim=";
+        std::cout << (claim.claim == Claim::threefold ? "threefold" : "fifty_moves") << '\n';
+        if (claim.intended) {
+            std::cout << "intended=" << coordinate(*claim.intended) << '\n';
+        }
+    }
+    return 0;
+}
+
 int pgn_command(std::string_view action, const char* path, std::size_t budget) {
     if (action != "validate" && action != "normalize") {
         throw std::invalid_argument("PGN command must be validate or normalize");
@@ -149,6 +188,7 @@ void usage() {
         << "chess_cli legal [--fen FEN]\n"
         << "chess_cli fen [--fen FEN]\n"
         << "chess_cli status [--fen FEN] [--moves MOVE ...] [--intended MOVE] [--dead-budget N]\n"
+        << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N]\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
 }
 
@@ -181,6 +221,9 @@ int main(int argc, char** argv) {
         const auto position = Position::from_fen(options.fen);
         if (command == "status") {
             return show_status(position, options);
+        }
+        if (command == "search") {
+            return show_search(position, options);
         }
         if (command == "legal") {
             for (const auto move : position.legal_moves()) {

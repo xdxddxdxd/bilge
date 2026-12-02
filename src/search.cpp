@@ -1,0 +1,119 @@
+#include "chess/search.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+#include <utility>
+
+namespace chess {
+namespace {
+
+constexpr int infinity = search_mate_score + 1;
+constexpr int lowest_mate_score = search_mate_score - static_cast<int>(search_depth);
+
+std::optional<DrawClaimAction> draw_action(DrawClaims available, std::optional<Move> intended) {
+    if (available.threefold) {
+        return DrawClaimAction{Claim::threefold, intended};
+    }
+    if (available.fifty_moves) {
+        return DrawClaimAction{Claim::fifty_moves, intended};
+    }
+    return std::nullopt;
+}
+
+std::optional<DrawClaimAction> find_draw(const Game& game, DrawClaims available,
+    const std::vector<Move>& moves) {
+    if (auto claim = draw_action(available, std::nullopt)) {
+        return claim;
+    }
+    // The caller already established that the game is ongoing.
+    for (const auto move : moves) {
+        if (auto claim = draw_action(game.draw_claims_after(move, 0), move)) {
+            return claim;
+        }
+    }
+    return std::nullopt;
+}
+
+struct NodeResult {
+    std::optional<int> score;
+    std::optional<SearchAction> action;
+};
+
+struct Search {
+    const Evaluator& evaluate;
+    std::size_t dead_budget;
+    std::size_t nodes = 0;
+    std::optional<std::string> unresolved_fen;
+
+    NodeResult visit(Game& game, unsigned depth, int alpha, int beta) {
+        ++nodes;
+        const bool zero_leaf = depth == 0 && !evaluate;
+        // At a zero-valued leaf, a dead position and an ongoing position
+        // have the same score. Immediate rules still detect mate and draws.
+        const auto status = game.status(zero_leaf ? 0 : dead_budget);
+        const auto ply = static_cast<int>(search_depth - depth);
+        if (status.winner) {
+            return {-search_mate_score + ply, std::nullopt};
+        }
+        if (status.terminal() || zero_leaf) {
+            return {0, std::nullopt};
+        }
+        if (status.termination == Termination::undetermined) {
+            unresolved_fen = game.position().fen();
+            return {};
+        }
+
+        const auto moves = game.position().legal_moves();
+        const auto draw = find_draw(game, status.claims, moves);
+        if (depth == 0) {
+            const auto score = evaluate(game.position());
+            if (score <= -lowest_mate_score || score >= lowest_mate_score) {
+                throw std::invalid_argument("evaluation score is in the reserved mate range");
+            }
+            return {draw ? std::max(score, 0) : score, std::nullopt};
+        }
+
+        NodeResult best{-infinity, std::nullopt};
+        if (draw) {
+            best = {0, *draw};
+            alpha = std::max(alpha, 0);
+            if (alpha >= beta) {
+                return best;
+            }
+        }
+
+        for (const auto move : moves) {
+            if (!game.replay(move)) {
+                throw std::logic_error("search could not apply a generated legal move");
+            }
+            const auto child = visit(game, depth - 1, -beta, -alpha);
+            if (!game.undo_move()) {
+                throw std::logic_error("search could not undo a generated legal move");
+            }
+            if (!child.score) {
+                return {};
+            }
+
+            const auto score = -*child.score;
+            if (score > *best.score) {
+                best = {score, move};
+            }
+            alpha = std::max(alpha, score);
+            // Mate on the next move is the highest possible score here.
+            if (alpha >= beta || score == search_mate_score - ply - 1) {
+                break;
+            }
+        }
+        return best;
+    }
+};
+
+} // namespace
+
+SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget) {
+    Search state{evaluate, dead_budget, 0, std::nullopt};
+    auto result = state.visit(game, search_depth, -infinity, infinity);
+    return {result.score, std::move(result.action), state.nodes, std::move(state.unresolved_fen)};
+}
+
+} // namespace chess

@@ -14,19 +14,13 @@ ctest --test-dir build -L quick --output-on-failure
 
 ## Yerel ve Kaggle test akışı
 
-Küçük kod değişikliklerinde beş `quick` testi yerelde çalıştırılır. Derin testler yerel CPU'da veya Kaggle'da çalıştırılabilir. `CHESS_EXTENDED_TESTS` CMake seçeneği varsayılan olarak kapalıdır.
+Küçük kod değişikliklerinde beş `quick` testi yerelde çalıştırılır. Derin testler ve Minimax karşılaştırması Kaggle'da çalıştırılır. `CHESS_EXTENDED_TESTS` CMake seçeneği varsayılan olarak kapalıdır.
 
 Derin paket dört referans sayımı ekler. Başlangıç konumunda 6 ply için 119.060.324, Kiwipete'de 5 ply için 193.690.690, kale ve piyon oyun sonunda 6 ply için 11.030.083, terfi içeren referans konumunda 5 ply için 15.833.292 düğüm beklenir. [Başlangıç konumu sayımları](https://chessprogramming.org/Initial_Position_Summary), [Diğer referans sayımları](https://chessprogramming.org/Perft_Results)
 
-### Yerel CPU ile tam doğrulama
+### Kaggle'da Aşama 1 doğrulaması
 
-CMake ve C++20 derleyicisiyle beş hızlı ve altı derin test aynı komutla çalışır.
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCHESS_EXTENDED_TESTS=ON
-cmake --build build --config Release --parallel
-ctest --test-dir build -C Release --parallel 4 --no-tests=error --verbose
-```
+Not defterinde `RUN_EXTENDED_TESTS = True` ayarı beş hızlı ve altı derin testi çalıştırır. [Kaggle çalışma akışı](TRAINING.md)
 
 Çıktıda 11 hedefin tamamı `Passed` olmalı. 242 at konumu ve diğer 104 örneğin taramaları sıfır belirsiz sonuç vermeli.
 
@@ -246,3 +240,7 @@ Windows'ta GCC 15.2 ile CMake Release derlemesinden sonra yerel CPU'da dört par
 
 - 11 hedeflik Kaggle koşusu ve güncel 11 hedeflik yerel CPU koşusu geçti. Genel ölü konum doğrulaması açık. Motor, bütçe içinde sonucu kesinleştiremediği konumlarda `undetermined` döndürebilir. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
+
+## Aşama 2 arama prototipi
+
+Kaggle'da `RUN_SEARCH_TESTS = True` ayarı 3 yarım hamlelik Alpha-Beta skorlarını budamasız Minimax ile karşılaştırır. Aynı girdiyle eylemin, skorun ve düğüm sayısının tekrarlanabildiğini doğrular. Mat, otomatik beraberlik, mevcut ve bildirilen hamleyle yapılabilen beraberlik talepleri, maç geçmişinin korunması ve belirsiz kural durumu test edilir. GitHub kaydı için `phase2-<commit>.log` dosyasından kaynak commit'ini, CTest sonucunu, süreyi ve düğüm sayımlarını alın. [Kaggle çalışma akışı](TRAINING.md)
