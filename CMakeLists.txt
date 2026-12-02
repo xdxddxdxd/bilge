@@ -33,6 +33,11 @@ if(BUILD_TESTING)
     set_tests_properties(chess_perft chess_rules chess_notation chess_cli_perft chess_cli_pgn
         PROPERTIES LABELS quick)
 
+
+    add_executable(chess_legal_probe EXCLUDE_FROM_ALL tests/legal_probe.cpp)
+    target_link_libraries(chess_legal_probe PRIVATE chess)
+    enable_warnings(chess_legal_probe)
+
     if(CHESS_EXTENDED_TESTS)
         add_executable(chess_knight_endgames tests/knight_endgames.cpp)
         target_link_libraries(chess_knight_endgames PRIVATE chess)

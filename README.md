@@ -6,7 +6,7 @@ Türkiye çıkışlı özgün bir C++20 satranç motoru. İlk teslim standart sa
 
 ## Derleme
 
-Kaggle'da özel not defteriyle, Linux'ta C++20 derleyicisi ve CMake ile çalışır.
+Windows ve Linux'ta C++20 derleyicisi ve CMake ile CPU üzerinde çalışır. Tam yerel doğrulama komutları [TESTING.md](TESTING.md#yerel-cpu-ile-tam-doğrulama) dosyasındadır.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

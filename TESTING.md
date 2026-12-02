@@ -14,17 +14,44 @@ ctest --test-dir build -L quick --output-on-failure
 
 ## Yerel ve Kaggle test akışı
 
-Küçük kod değişikliklerinde beş `quick` testi yerelde çalıştırılır. Kaggle, aşama tamamlanırken Linux derlemesini ve derin doğrulamayı çalıştırmak için kullanılır. `CHESS_EXTENDED_TESTS` CMake seçeneği varsayılan olarak kapalıdır.
+Küçük kod değişikliklerinde beş `quick` testi yerelde çalıştırılır. Derin testler yerel CPU'da veya Kaggle'da çalıştırılabilir. `CHESS_EXTENDED_TESTS` CMake seçeneği varsayılan olarak kapalıdır.
 
 Derin paket dört referans sayımı ekler. Başlangıç konumunda 6 ply için 119.060.324, Kiwipete'de 5 ply için 193.690.690, kale ve piyon oyun sonunda 6 ply için 11.030.083, terfi içeren referans konumunda 5 ply için 15.833.292 düğüm beklenir. [Başlangıç konumu sayımları](https://chessprogramming.org/Initial_Position_Summary), [Diğer referans sayımları](https://chessprogramming.org/Perft_Results)
 
+### Yerel CPU ile tam doğrulama
+
+CMake ve C++20 derleyicisiyle beş hızlı ve altı derin test aynı komutla çalışır.
+
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCHESS_EXTENDED_TESTS=ON
-cmake --build build --parallel
-ctest --test-dir build -L extended --verbose
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCHESS_EXTENDED_TESTS=ON
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --parallel 4 --no-tests=error --verbose
 ```
 
+Çıktıda 11 hedefin tamamı `Passed` olmalı. 242 at konumu ve diğer 104 örneğin taramaları sıfır belirsiz sonuç vermeli.
+
 Kaggle not defterinde `RUN_EXTENDED_TESTS = True` ayarıyla hızlı ve derin paket birlikte çalışır. Derin paket dört Perft testine ek olarak toplu at konumu taramasını ve karışık oyun sonu ile piyon duvarı testini içerir.
+
+### Bağımsız yasal hamle karşılaştırması
+
+Altı Perft konumunda seçilen derinliğe kadar her konumdaki yasal UCI hamle kümesi `python-chess` ile karşılaştırılır. Varsayılan derinlik 4'tür. Başlangıç konumuyla birlikte üçüncü yarım hamleden sonra ulaşılan her konum da denetlenir. İki renk için rok, şah tehdidi altındaki rok, geçerken alma, şahı açan geçerken alma, dört terfi seçeneği, çift şah, mat ve pat konumları ayrıca kontrol edilir. Kaynak konumlar ve sabit tohumlu 64 sentetik oyun, hamle sonrasında altı FEN alanının tamamını ve hamleyi geri alma işlemini sınar. Örnekler yalnızca test amaçlı üretilir.
+
+Kaggle'da hazırlık ve kaynak erişim hücreleri çalıştıktan sonra aşağıdaki hücre güncel test dalını çeker. Test derlemesi commit özetiyle adlandırılır. Rapor `/kaggle/working/legal-moves-<commit>.json` dosyasına yazılır.
+
+```python
+import subprocess
+import sys
+
+SOURCE_REF = "test/yasal-hamleler"
+fetch_private_ref()
+subprocess.run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=SOURCE, check=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "chess==1.11.2"], check=True)
+subprocess.run([sys.executable, str(SOURCE / "tests" / "compare_legal_moves.py")], check=True)
+```
+
+Rapor, kontrol edilen konum, hamle ve hamle sonrası durum sayılarını verir. İlk uyuşmazlıkta başlangıç örneği, FEN, hamle yolu ve eksik, fazla veya yinelenen hamleler yazılır. Hamle sonrası sorunlarda beklenen ve elde edilen FEN gösterilir. Derinlik, sentetik oyun sayısı ve tohum `--depth`, `--games`, `--plies` ve `--seed` ile değiştirilebilir. Başarılı sonuç taranan konumlarda hamle kümelerinin eşleştiğini gösterir.
+
+Yerel CPU ön doğrulamasında derinlik 3 ve 12 sentetik oyunla 7.576 konumdaki 307.975 hamle karşılaştırıldı. 30.204 hamle sonrası FEN ve geri alma kontrolü geçti. Yasal bir hamleyi aynı sayıda hamle bırakan yasa dışı bir hamleyle değiştiren denemede eksik ve fazla hamle ayrı ayrı bildirildi. [python-chess belge sayfası](https://python-chess.readthedocs.io/en/stable/core.html)
 
 ### Toplu at konumu taraması
 
@@ -207,7 +234,13 @@ Başarı için 11 CTest hedefinin tamamı `Passed` olmalı. Program 242 at örne
 
 Kaynak sürümü `b660198` ile GCC 13.3.0 üzerinde beş hızlı test ve altı derin test dahil 11 CTest hedefinin tamamı 46,94 saniyede geçti. Dört derin Perft doğrulaması geçti. At taramasında 242 konum, ölü konum taramasında 104 konum beklenen sonucu verdi. Yeni iki filli duvar grubunun 12 örneği de çözüldü. İki taramada belirsiz sonuç kalmadı. `run_phase1.py` doğrulaması sıfır çıkış koduyla tamamlandı.
 
+## Piyon terfisi sonrası mat ve yerel CPU sonucu
+
+Tek piyonlu `7k/8/8/8/8/8/P7/K7 b - - 0 1` konumu varsayılan 250.000 bütçede `ongoing` döndürüyor. Regresyon testi terfiyle mata giden 28 yarım hamleyi tekrar oynatıyor. Yarım hamle sayacı 148 iken piyon hamlesiyle canlı kalan konum ve 149 iken otomatik beraberlikten önce mat yolu bulunmayan konum doğrulanıyor. Hızlı testler renk ve yön değişikliklerini, iki piyonlu örnekleri, kaleli oyun sonlarını ve rok hakkını da kapsıyor.
+
+Windows'ta GCC 15.2 ile CMake Release derlemesinden sonra yerel CPU'da dört paralel test çalıştırıldı. 11 CTest hedefinin tamamı 33,35 saniyede geçti. 242 at örneği ve 104 diğer konumun tamamı doğru sınıflandırıldı. İki taramada belirsiz sonuç kalmadı.
+
 ## Açık kabul maddeleri
 
-- 11 hedeflik Kaggle koşusu geçti. Genel ölü konum doğrulaması açık. Motor, bütçe içinde sonucu kesinleştiremediği konumlarda `undetermined` döndürebilir. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- 11 hedeflik Kaggle koşusu ve güncel 11 hedeflik yerel CPU koşusu geçti. Genel ölü konum doğrulaması açık. Motor, bütçe içinde sonucu kesinleştiremediği konumlarda `undetermined` döndürebilir. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
