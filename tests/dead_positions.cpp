@@ -160,6 +160,8 @@ void check_pawn_breaks(Coverage& coverage, bool classify, bool smoke) {
     constexpr std::array fixtures{
         PawnMateFixture{"8/pp6/P1K5/k7/8/7p/7P/8 w - - 0 1",
             "a6b7 a5a6 b7b8q a6a5 b8b5"},
+        PawnMateFixture{"8/pp6/PPK5/k1B5/8/7p/7P/8 w - - 0 1",
+            "a6b7 a5a6 b7b8q a6a5 b8a7"},
         PawnMateFixture{"8/k7/2K5/Pp6/8/7p/7P/8 w - b6 0 2",
             "a5b6 a7a8 b6b7 a8a7 b7b8q a7a6 b8a8"},
         PawnMateFixture{"k7/p1K5/P6p/4P3/8/7p/7P/8 w - - 0 1",
@@ -217,6 +219,25 @@ void check_bishop_walls(Coverage& coverage, bool classify, bool smoke) {
     }
 }
 
+void check_two_bishop_walls(Coverage& coverage, bool classify, bool smoke) {
+    for (const int shift : {0, -1, 1}) {
+        for (const bool mirror : {false, true}) {
+            auto board = pawn_wall(shift, mirror, 4, 4);
+            const int file = mirror ? 7 : 0;
+            board[square_at(file, shift == 0 ? 1 : 0)] = 'B';
+            board[square_at(file, shift == 0 ? 6 : 7)] = 'b';
+            for (const auto turn : {Color::white, Color::black}) {
+                const auto position = Position::from_fen(fen(board, turn));
+                verify_closed_wall(position, true);
+                coverage.check(position, Termination::dead_position, classify);
+                if (smoke) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -259,8 +280,12 @@ int main(int argc, char** argv) {
         Coverage bishop_wall_coverage;
         check_bishop_walls(bishop_wall_coverage, classify, smoke);
         bishop_wall_coverage.report("Dead pawn walls with a bishop", classify);
+        Coverage two_bishop_coverage;
+        check_two_bishop_walls(two_bishop_coverage, classify, smoke);
+        two_bishop_coverage.report("Dead pawn walls with bishops on both sides", classify);
         const auto undetermined = minor_coverage.undetermined + wall_coverage.undetermined +
-            pawn_coverage.undetermined + break_coverage.undetermined + bishop_wall_coverage.undetermined;
+            pawn_coverage.undetermined + break_coverage.undetermined + bishop_wall_coverage.undetermined +
+            two_bishop_coverage.undetermined;
         return undetermined == 0 ? 0 : 2;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

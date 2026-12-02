@@ -240,6 +240,14 @@ void game_rules() {
     require(wall.position().has_legal_move() && wall.status().termination == Termination::dead_position,
         "closed pawn wall is dead despite remaining material");
     require(wall.status(0).termination == Termination::undetermined, "unexplored wall remains explicit");
+
+    const Game two_bishop_wall(Position::from_fen("4k3/b7/8/p1p1p1p1/PpPpPpPp/1P1P1P1P/B7/4K3 w - - 0 1"));
+    require(two_bishop_wall.status().termination == Termination::dead_position,
+        "both bishops remain separated by the same uncapturable pawn wall");
+    const auto pawn_capture_wall = Position::from_fen(
+        "4k3/8/8/p1p1p1p1/PpPpPpPp/RP1P1P1P/8/4K3 b - - 0 1");
+    require(legal(pawn_capture_wall, "b4a3") && !pawn_capture_wall.fixed_pawns_prevent_check(),
+        "a pawn wall can open by capturing a movable piece");
     auto undecided = wall;
     require(!undecided.play(move("e1f1"), 0) && undecided.ply_count() == 0,
         "live play waits for an unresolved position to be proven ongoing");

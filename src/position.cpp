@@ -1,6 +1,7 @@
 #include "chess/position.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cstdlib>
 #include <limits>
@@ -36,6 +37,29 @@ constexpr bool on_board(int file, int rank) {
     return file >= 0 && file < 8 && rank >= 0 && rank < 8;
 }
 constexpr int pawn_step(Color color) { return color == Color::white ? 1 : -1; }
+
+constexpr std::uint64_t bit(Square square) { return std::uint64_t{1} << square; }
+
+template <class Target>
+void visit_piece_targets(PieceType type, int file, int rank, const Target& target) {
+    if (type == PieceType::knight) {
+        for (const auto& [df, dr] : knight_steps) {
+            target(file + df, rank + dr);
+        }
+    } else if (type == PieceType::king) {
+        for (const auto& [df, dr] : rays) {
+            target(file + df, rank + dr);
+        }
+    } else {
+        const std::size_t first = type == PieceType::bishop ? 4 : 0;
+        const std::size_t last = type == PieceType::rook ? 4 : rays.size();
+        for (std::size_t direction = first; direction < last; ++direction) {
+            const auto [df, dr] = rays[direction];
+            for (int f = file + df, r = rank + dr; target(f, r); f += df, r += dr) {
+            }
+        }
+    }
+}
 
 char piece_letter(Piece piece) {
     const auto alphabet = piece.color == Color::white ? white_pieces : black_pieces;
@@ -367,14 +391,11 @@ std::vector<Move> Position::pseudo_moves() const {
                     add_pawn(to);
                 }
             }
-        } else if (piece.type == PieceType::knight) {
-            for (const auto& [df, dr] : knight_steps) {
-                add_target(file + df, rank + dr);
-            }
-        } else if (piece.type == PieceType::king) {
-            for (const auto& [df, dr] : rays) {
-                add_target(file + df, rank + dr);
-            }
+            continue;
+        }
+
+        visit_piece_targets(piece.type, file, rank, add_target);
+        if (piece.type == PieceType::king) {
             const auto short_bit = turn_ == Color::white ? white_short : black_short;
             const auto long_bit = turn_ == Color::white ? white_long : black_long;
             if ((rights_ & (short_bit | long_bit)) != 0 && !in_check(turn_)) {
@@ -391,17 +412,89 @@ std::vector<Move> Position::pseudo_moves() const {
                     moves.push_back({from, square_at(2, rank)});
                 }
             }
-        } else {
-            const std::size_t first = piece.type == PieceType::bishop ? 4 : 0;
-            const std::size_t last = piece.type == PieceType::rook ? 4 : rays.size();
-            for (std::size_t direction = first; direction < last; ++direction) {
-                const auto [df, dr] = rays[direction];
-                for (int f = file + df, r = rank + dr; add_target(f, r); f += df, r += dr) {
-                }
-            }
         }
     }
     return moves;
+}
+
+bool Position::fixed_pawns_prevent_check() const {
+    if (rights_ != 0 || en_passant_ != no_square) {
+        return false;
+    }
+
+    std::array<std::uint64_t, 2> pawn_squares{};
+    std::array<std::uint64_t, 2> pawn_attacks{};
+    for (Square square = 0; square < no_square; ++square) {
+        const auto piece = board_[square];
+        if (piece.type != PieceType::pawn) {
+            continue;
+        }
+        const int file = file_of(square);
+        const int next_rank = rank_of(square) + pawn_step(piece.color);
+        if (board_[square_at(file, next_rank)] != Piece{PieceType::pawn, opponent(piece.color)}) {
+            return false;
+        }
+        pawn_squares[index(piece.color)] |= bit(square);
+        for (const int df : {-1, 1}) {
+            if (on_board(file + df, next_rank)) {
+                pawn_attacks[index(piece.color)] |= bit(square_at(file + df, next_rank));
+            }
+        }
+    }
+    if (pawn_squares[0] == 0 || (pawn_attacks[0] & pawn_squares[1]) != 0 ||
+        (pawn_attacks[1] & pawn_squares[0]) != 0) {
+        return false;
+    }
+
+    // Remove movable blockers for this reachability calculation. It can admit
+    // extra moves, so failure to find a pawn capture or a check proves safety.
+    const auto fixed = pawn_squares[0] | pawn_squares[1];
+    std::array<std::uint64_t, 2> king_reach{};
+    std::array<std::uint64_t, 2> attacks{};
+    for (Square origin = 0; origin < no_square; ++origin) {
+        const auto piece = board_[origin];
+        if (piece.type == PieceType::none || piece.type == PieceType::pawn) {
+            continue;
+        }
+
+        const auto side = index(piece.color);
+        const auto enemy = index(opponent(piece.color));
+        const bool king = piece.type == PieceType::king;
+        auto reached = bit(origin);
+        auto pending = reached;
+        bool can_capture_pawn = false;
+        while (pending != 0) {
+            const auto from = static_cast<Square>(std::countr_zero(pending));
+            pending &= pending - 1;
+            visit_piece_targets(piece.type, file_of(from), rank_of(from), [&](int file, int rank) {
+                if (!on_board(file, rank)) {
+                    return false;
+                }
+                const auto target = bit(square_at(file, rank));
+                attacks[side] |= target;
+                const bool occupied = (fixed & target) != 0;
+                // A king cannot capture a pawn guarded by another fixed pawn.
+                if (king && (pawn_attacks[enemy] & target) != 0) {
+                    return false;
+                }
+                if ((pawn_squares[enemy] & target) != 0) {
+                    can_capture_pawn = true;
+                }
+                if (!occupied && (reached & target) == 0) {
+                    reached |= target;
+                    pending |= target;
+                }
+                return !occupied;
+            });
+        }
+        if (can_capture_pawn || (reached & pawn_attacks[enemy]) != 0) {
+            return false;
+        }
+        if (king) {
+            king_reach[side] = reached;
+        }
+    }
+    return (attacks[0] & king_reach[1]) == 0 && (attacks[1] & king_reach[0]) == 0;
 }
 
 std::vector<Move> Position::legal_moves() const {

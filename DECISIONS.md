@@ -26,4 +26,6 @@ Bütün piyonların önünde rakip piyon bulunduğunda az hafif taşlı arama, p
 
 Bütün piyonların önü rakip piyonla kapalıysa gevşetilmiş konum grafiği aynı toplam bütçeden daha büyük pay kullanır. Bu seçim, hareket edebilen taş bulunan kapalı grafikleri tüketmek için yapılır. Şahlar ve piyonlarla sınırlı tahta için kısa mat aramasına piyon hamlesiyle başlayan beş yarım hamlelik ek bir deneme ayrılır. Taş alma ve terfi hamleleri bu denemede yasal oyun geçmişiyle izlenir.
 
+Piyonlar karşılıklı bloke olduğunda, taşların erişebileceği kareler hareketli taşlar birbirini engellemiyormuş gibi hesaplanır. Piyonların alınması, piyonların taş alması ve herhangi bir şah tehdidi bu genişletilmiş hareket alanında bile mümkün değilse konum ölüdür. Rok hakkı veya geçerken alma hedefi mevcutsa bu ispat atlanır. Sonuç kesinleşmezse konum grafiği aramasına devam edilir.
+
 Arama bütçesi dolduğunda durum `undetermined` olur. PGN'de oynanmış yasal bir mat dizisi kendi geçmişi için doğrudan canlılık kanıtıdır. Çözümlenemeyen oyun sonları ve varyantlar kabul raporunda açık kalır. [FIDE Satranç Kuralları](https://handbook.fide.com/chapter/E012023)

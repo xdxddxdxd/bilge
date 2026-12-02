@@ -183,7 +183,29 @@ Aynı Kaggle hedefi 16 yeni örnekle toplam 88 konumu kapsıyor. Bunların 12'si
 
 Kaggle, `1998d6c` sürümünü GCC 13.3.0 ile derledi. Beş hızlı test 3,22 saniyede geçti. Hedefli derin test 2,57 saniyede 88 konumun tamamını beklenen biçimde sınıflandırdı. Dağılım 32 karışık at–fil, 24 kapalı piyon duvarı, 16 bloke piyonlu mat, 12 piyon hamlesi ve terfi içeren mat ve 4 filli piyon duvarı örneğiydi. Varsayılan 250.000 bütçede belirsiz sonuç kalmadı. CTest hedefi `Passed` olarak işaretledi ve çıkış kodu 0 oldu.
 
+## İki tarafında da fil bulunan piyon duvarları
+
+Duvarın iki yanında da fil hareket edebildiği 12 örnekte, iki şahın ve iki filin ulaşabileceği yasal konumlar taranır. Beklenen sonuç ölü konumdur. Dört canlı karşı örnekte bloke piyonlar taş alarak kilidi açar ve yasal mat dizisi yeniden oynatılır. Paket bu 16 ek örnekle 104 konuma ulaştı. Yerel sınıflandırmada 12 duvar ölü konum olarak doğrulandı ve dört canlı örnekte yasal bir mat yolu bulundu.
+
+Kaynak çekme hücresinden sonra aşağıdaki Kaggle hücresi tüm hedefleri derler. Aynı sürümde beş hızlı testi, dört derin Perft'i, 242 at konumunu ve 104 genel ölü konum örneğini çalıştırır. 11 CTest hedefinin her biri `Passed` olmalıdır. `Skipped`, ilgili pakette açık konum bulunduğunu gösterir.
+
+```python
+from pathlib import Path
+import subprocess
+
+work = Path("/kaggle/working")
+source = work / "engine-source"
+build = work / "engine-build-deep"
+
+subprocess.run(["git", "-C", str(source), "rev-parse", "--short", "HEAD"], check=True)
+subprocess.run(["cmake", "-S", str(source), "-B", str(build),
+                "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON",
+                "-DCHESS_EXTENDED_TESTS=ON"], check=True)
+subprocess.run(["cmake", "--build", str(build), "--parallel"], check=True)
+subprocess.run(["ctest", "--test-dir", str(build), "--no-tests=error", "--verbose"], check=True)
+```
+
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Toplu at taraması ve 88 örneklik genişletilmiş paket Kaggle'da geçti. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Toplu at taraması ve 88 örneklik paket Kaggle'da geçti. Güncel 104 örnek ve 11 hedefin birlikte çalıştırılması Kaggle doğrulamasını bekliyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.

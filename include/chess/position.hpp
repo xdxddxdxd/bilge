@@ -65,6 +65,8 @@ public:
 
     [[nodiscard]] bool attacked(Square square, Color by) const;
     [[nodiscard]] bool in_check(Color color) const;
+    // A sufficient geometric proof of an immutable pawn barrier and absence of check.
+    [[nodiscard]] bool fixed_pawns_prevent_check() const;
     [[nodiscard]] bool is_capture(Move move) const;
     [[nodiscard]] std::vector<Move> legal_moves() const;
     [[nodiscard]] bool has_legal_move() const;

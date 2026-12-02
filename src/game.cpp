@@ -811,6 +811,9 @@ PawnStructure inspect_pawns(const Position& position) {
 
 MateReachability classify(Position position, const Repetitions& repetitions, std::size_t budget) {
     const auto pawns = inspect_pawns(position);
+    if (pawns.pawns_present && pawns.pushes_blocked && position.fixed_pawns_prevent_check()) {
+        return MateReachability::impossible;
+    }
     // A locked pawn structure can leave a larger closed graph when a minor
     // piece can still move. Let the relaxed proof use more of the same budget.
     const auto proof_budget = pawns.pawns_present && pawns.pushes_blocked ? budget / 4 : budget / 8;
