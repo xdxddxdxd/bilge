@@ -26,5 +26,5 @@ Hesaba özgü Kaggle kaynak kotaları paylaşılan çıktıda yer almıyor.
 
 ## Açık kabul maddeleri
 
-- Ölü konum denetimi bütçeye bağlıdır. Örneğin `chess_cli status --fen "6nk/8/8/8/8/8/8/KN6 w - - 0 1"` varsayılan bütçede `undetermined` ve çıkış kodu 2 verdi. Genel konum doğrulaması bu nedenle açık. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Ölü konum denetimi bütçeye bağlıdır. Örneğin `chess_cli status --fen "6nk/8/8/8/8/8/8/KN6 w - - 0 1"` varsayılan 250.000 bütçede ve 4.000.000 bütçeye kadar denenen aramalarda `undetermined` ve çıkış kodu 2 verdi. Aynı konumdan ulaşılan 27 yarım hamlelik yasal mat dizisi komut satırında doğrulandı ve kural testine eklendi. Açık kabul maddesi, denetimin bu tanığı başlangıç konumundan otomatik olarak bulabilmesidir. Genel konum doğrulaması açık. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.

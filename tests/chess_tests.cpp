@@ -218,6 +218,19 @@ void game_rules() {
         "live play waits for an unresolved position to be proven ongoing");
     const Game two_knights(Position::from_fen("7k/5K2/5N2/4N3/8/8/8/8 w - - 0 1"));
     require(two_knights.status().termination == Termination::ongoing, "two knights can deliver a cooperative mate");
+
+    Game opposed_knights(Position::from_fen("6nk/8/8/8/8/8/8/KN6 w - - 0 1"));
+    constexpr std::array<std::string_view, 27> mating_witness{
+        "a1a2", "g8f6", "a2a3", "f6d7", "a3a4", "h8g8", "a4a5", "g8f8", "b1c3",
+        "f8e8", "c3d5", "e8d8", "d5b6", "d8c7", "a5b5", "c7b8", "b5c6", "b8a7",
+        "c6c7", "d7b8", "b6c8", "a7a8", "c8d6", "b8c6", "d6c4", "c6a7", "c4b6"
+    };
+    for (const auto input : mating_witness) {
+        require(opposed_knights.replay(move(input)), "opposed knights mating witness is legal");
+    }
+    const auto opposed_result = opposed_knights.status(0);
+    require(opposed_result.termination == Termination::checkmate && opposed_result.winner == Color::white,
+        "a knight on each side can allow a cooperative mate");
 }
 
 void notation_suite() {
