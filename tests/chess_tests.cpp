@@ -251,6 +251,46 @@ void game_rules() {
     auto undecided = wall;
     require(!undecided.play(move("e1f1"), 0) && undecided.ply_count() == 0,
         "live play waits for an unresolved position to be proven ongoing");
+    Game lone_pawn(Position::from_fen("7k/8/8/8/8/8/P7/K7 b - - 0 1"));
+    require(lone_pawn.status().termination == Termination::ongoing,
+        "a distant pawn can promote and allow a legal checkmate");
+    constexpr std::array<std::string_view, 28> promotion_witness{
+        "h8h7", "a2a4", "h7h8", "a4a5", "h8h7", "a5a6", "h7h8", "a6a7",
+        "h8h7", "a7a8q", "h7g7", "a1b2", "g7h7", "b2c3", "h7g7", "c3d4",
+        "g7h7", "d4e5", "h7g7", "e5f5", "g7h7", "f5f6", "h7h6", "a8b8",
+        "h6h7", "b8b7", "h7h8", "b7g7"
+    };
+    for (const auto input : promotion_witness) {
+        require(lone_pawn.replay(move(input)), "single-pawn mating witness is legal");
+    }
+    const auto promoted_mate = lone_pawn.status(0);
+    require(promoted_mate.termination == Termination::checkmate && promoted_mate.winner == Color::white,
+        "the single-pawn witness finishes with a white checkmate");
+
+    const Game pawn_before_deadline(Position::from_fen("7k/8/8/8/8/8/P7/K7 b - - 148 75"));
+    require(pawn_before_deadline.status().termination == Termination::ongoing,
+        "advancing the pawn in time resets the halfmove clock");
+    const Game pawn_after_deadline(Position::from_fen("7k/8/8/8/8/8/P7/K7 b - - 149 76"));
+    require(pawn_after_deadline.status().termination == Termination::dead_position,
+        "the automatic draw comes before the pawn can move");
+
+    const auto promotion_endings = {
+        "k7/8/8/8/8/8/7P/7K b - - 0 1",
+        "k7/p7/8/8/8/8/8/7K w - - 0 1",
+        "7k/7p/8/8/8/8/P7/K7 w - - 0 1",
+        "7k/8/7p/8/8/P7/8/K7 w - - 0 1",
+        "6rk/8/8/8/8/8/8/KR6 w - - 0 1",
+        "6bk/8/8/8/8/8/8/KR6 w - - 0 1"
+    };
+    for (const auto fen : promotion_endings) {
+        require(Game(Position::from_fen(fen)).status().termination == Termination::ongoing, fen);
+    }
+
+    const auto castling_endgame = Position::from_fen("6k1/8/8/8/8/8/8/4K2R w K - 0 1");
+    require(legal(castling_endgame, "e1g1") &&
+        Game(castling_endgame).status().termination == Termination::ongoing,
+        "a rook endgame remains live when castling is available");
+
     const Game two_knights(Position::from_fen("7k/5K2/5N2/4N3/8/8/8/8 w - - 0 1"));
     require(two_knights.status().termination == Termination::ongoing, "two knights can deliver a cooperative mate");
 

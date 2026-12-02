@@ -28,4 +28,6 @@ Bütün piyonların önü rakip piyonla kapalıysa gevşetilmiş konum grafiği 
 
 Piyonlar karşılıklı bloke olduğunda, taşların erişebileceği kareler hareketli taşlar birbirini engellemiyormuş gibi hesaplanır. Piyonların alınması, piyonların taş alması ve herhangi bir şah tehdidi bu genişletilmiş hareket alanında bile mümkün değilse konum ölüdür. Rok hakkı veya geçerken alma hedefi mevcutsa bu ispat atlanır. Sonuç kesinleşmezse konum grafiği aramasına devam edilir.
 
+İki şahın yanında en fazla dört taş bulunduğunda, piyon sürüşleri ve terfiden sonra kale veya vezirle kurulan köşe matı düzenleri yasal mat yolunu aramak için kullanılabilir. Arama, derinliği yarım hamle sayacından ayrı izler. Terfi ve piyon sürüşü yasal olarak sayacı sıfırlar. Yalnızca kurallara uygun bir devam gerçekten matla biterse konum canlı olarak doğrulanır.
+
 Arama bütçesi dolduğunda durum `undetermined` olur. PGN'de oynanmış yasal bir mat dizisi kendi geçmişi için doğrudan canlılık kanıtıdır. Çözümlenemeyen oyun sonları ve varyantlar kabul raporunda açık kalır. [FIDE Satranç Kuralları](https://handbook.fide.com/chapter/E012023)
