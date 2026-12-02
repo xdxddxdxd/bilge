@@ -187,23 +187,21 @@ Kaggle, `1998d6c` sürümünü GCC 13.3.0 ile derledi. Beş hızlı test 3,22 sa
 
 Duvarın iki yanında da fil hareket edebildiği 12 örnekte, iki şahın ve iki filin ulaşabileceği yasal konumlar taranır. Beklenen sonuç ölü konumdur. Dört canlı karşı örnekte bloke piyonlar taş alarak kilidi açar ve yasal mat dizisi yeniden oynatılır. Paket bu 16 ek örnekle 104 konuma ulaştı. Yerel sınıflandırmada 12 duvar ölü konum olarak doğrulandı ve dört canlı örnekte yasal bir mat yolu bulundu.
 
-Kaynak çekme hücresinden sonra aşağıdaki Kaggle hücresi tüm hedefleri derler. Aynı sürümde beş hızlı testi, dört derin Perft'i, 242 at konumunu ve 104 genel ölü konum örneğini çalıştırır. 11 CTest hedefinin her biri `Passed` olmalıdır. `Skipped`, ilgili pakette açık konum bulunduğunu gösterir.
+Son paylaşılan toplu Kaggle çıktısı 11 hedefin geçtiğini ve 44,60 saniyede tamamlandığını gösterdi. Bu koşuda 242 at örneği ile önceki 88 konumluk paket çalıştı. 104 konumluk paketin iki filli duvar satırı, yeni kaynak sürümü ve yeni kapsam bu çıktıyla doğrulanmadı.
+
+Kaggle'da kaynak çekme hücresi oturumda bir kez çalıştıktan sonra aşağıdaki tek hücre güncel `main` sürümünü çeker ve bütün Aşama 1 testlerini başlatır. Derleme klasörü Git commit'ine bağlıdır. Çıktı `/kaggle/working/phase1-<commit>.log` dosyasına da yazılır.
 
 ```python
-from pathlib import Path
 import subprocess
+import sys
 
-work = Path("/kaggle/working")
-source = work / "engine-source"
-build = work / "engine-build-deep"
-
-subprocess.run(["git", "-C", str(source), "rev-parse", "--short", "HEAD"], check=True)
-subprocess.run(["cmake", "-S", str(source), "-B", str(build),
-                "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON",
-                "-DCHESS_EXTENDED_TESTS=ON"], check=True)
-subprocess.run(["cmake", "--build", str(build), "--parallel"], check=True)
-subprocess.run(["ctest", "--test-dir", str(build), "--no-tests=error", "--verbose"], check=True)
+SOURCE_REF = "main"
+fetch_private_ref()
+subprocess.run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=SOURCE, check=True)
+subprocess.run([sys.executable, str(SOURCE / "kaggle" / "run_phase1.py")], check=True)
 ```
+
+Başarı için 11 CTest hedefinin tamamı `Passed` olmalı. Program 242 at örneğini ve 104 ölü konum örneğinin alt gruplarını sayı ve belirsiz sonuç bakımından kontrol eder. `Skipped` ve eksik kapsam, hücrenin hata vermesine yol açar.
 
 ## Açık kabul maddeleri
 
