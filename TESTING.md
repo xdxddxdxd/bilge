@@ -32,9 +32,53 @@ Her renk için 0 ile 10 at arasındaki 121 taş sayısı eşleşmesi, her iki ha
 
 `Knight endgames:` satırı çözülen ve belirsiz kalan örnek sayılarını verir. Sonucu belirlenemeyen örneklerin FEN'leri `undetermined` satırlarında çıkar. Böyle bir durumda CTest taramayı `Skipped` olarak işaretler. Beklenen sonuçla çelişen sınıflandırma ise test hatasıdır.
 
-Yerelde 242 örneğin üretimi ve mat dizilerinin yeniden oynatılması doğrulandı. Hızlı sınıflandırma denemesinde 18 örneğin tamamı çözüldü. 242 konumun tam sınıflandırması Kaggle çalıştırmasına ayrıldı. Kaggle'da `0de1711` sürümünün `quick` etiketli beş testi 2,26 saniyede geçti ve Perft 4 için beklenen 197.281 düğüm görüldü. Derin profilin sonucu bekleniyor.
+Yerelde 242 örneğin üretimi ve mat dizilerinin yeniden oynatılması doğrulandı. Hızlı sınıflandırma denemesinde 18 örneğin tamamı çözüldü. 242 konumun tam sınıflandırması Kaggle çalıştırmasına ayrıldı. Kaggle'da `0de1711` sürümünün `quick` etiketli beş testi 2,26 saniyede geçti ve Perft 4 için beklenen 197.281 düğüm görüldü. Kaggle derin profili GCC 13.3.0 ile 44,23 saniyede tamamlandı. Dört derin Perft testi geçti. At taraması 22,17 saniyede 242 konumun 208'ini beklenen biçimde sınıflandırdı ve 34'ünde `undetermined` döndürdü. Testte beklenen sonuçla çelişen sınıflandırma görülmedi. CTest bu 34 açık örnek nedeniyle at taramasını `Skipped` olarak işaretledi. Ayrı izlenen altı atlı konum da belirsiz kaldı.
 
-Bu ayrımın doğrulamasında GCC ve Clang ile beş hızlı test geçti. Derin profilin dört testi kaydedildi ve kale ve piyon oyun sonu 6 ply'da 11.030.083 düğümle yerelde doğrulandı. Tam derin paketin Kaggle çalıştırması aşama doğrulamasında yapılacak.
+Belirsiz konumların toplam at sayısı dağılımı 6 at (2 örnek), 7 at (6 örnek), 8 at (7 örnek), 9 at (6 örnek), 10 at (7 örnek), 11 at (1 örnek), 12 at (2 örnek), 14 at (1 örnek), 18 at (1 örnek), 19 at (1 örnek).
+
+<details>
+<summary>Kaggle taramasında belirsiz kalan 34 FEN</summary>
+
+```text
+2k5/8/K7/8/n7/8/n4n2/nn2n1n1 b - - 0 1
+k7/8/2n2K2/8/Nn6/1nn5/2n5/1n6 b - - 0 1
+k7/8/2n5/5K2/Nn6/1nn5/2n5/1n6 w - - 0 1
+1k2K3/8/8/8/8/n1N5/n5nn/nn1n4 w - - 0 1
+k7/8/2K5/5n2/4N3/1n6/6nn/nn1n2n1 b - - 0 1
+k7/4K3/8/8/N7/1n2n1nn/n7/nnn1nn2 b - - 0 1
+3K4/nk6/8/2N5/8/n5n1/2N1n3/3nn3 b - - 0 1
+3K4/nk6/8/8/8/n2N2n1/2N1n3/3nn3 w - - 0 1
+k2K4/8/8/1n1n4/8/n4N2/nN6/N7 b - - 0 1
+k2K4/8/8/1n1n4/2N5/n4N2/n7/N7 w - - 0 1
+1k6/8/K1n5/8/3N4/1N1n2n1/2n5/1Nn5 w - - 0 1
+k7/n7/3K4/8/6n1/N7/2N1N3/2nnnnn1 b - - 0 1
+k1nK4/8/8/8/8/2N5/8/NNN1n3 b - - 0 1
+k1nK4/8/8/8/8/2N5/4N3/NN2n3 w - - 0 1
+k7/8/8/2K5/N5n1/N1n1n3/2n5/N1N5 b - - 0 1
+k7/8/8/1n1K4/2N5/2N2n2/1n2N1n1/N2n4 b - - 0 1
+8/1k6/2nK4/8/N2N3n/3n4/8/NN3nnn b - - 0 1
+k7/3K2N1/8/8/N1n5/N2N4/3n3n/N5n1 w - - 0 1
+k7/8/4Kn2/8/N7/n7/4nN2/NNN1nn2 b - - 0 1
+k7/8/4Kn2/8/N7/n2N4/4nN2/NN2nn2 w - - 0 1
+8/1k1K4/n7/8/NN6/8/1N1N4/NN6 w - - 0 1
+8/8/kNK5/1n5n/8/3NNN2/4n3/N1N5 w - - 0 1
+8/nk2K3/8/8/N7/3NN3/8/NN2NN2 w - - 0 1
+k1K5/3N4/8/8/8/5NNn/2n5/NNNN3n b - - 0 1
+k2K4/N7/3n4/8/1n6/1N3N2/nn6/1NNN1N1n w - - 0 1
+k7/n3K3/8/8/N7/nNnnN1n1/2n1n3/1NN1NN2 w - - 0 1
+k7/2K5/8/5N2/N7/8/N2N4/2NNNN2 w - - 0 1
+8/k1K5/8/8/8/2N4N/n1NN2N1/1NNN4 b - - 0 1
+k7/3K4/8/8/8/3N4/n1N1Nn2/1NNNNN2 b - - 0 1
+8/k7/2K5/6N1/NN6/8/1N6/NNN1NN2 b - - 0 1
+k2n4/2K5/8/8/6n1/2N5/1n1N2N1/N1NNNN1N b - - 0 1
+k7/n7/4K3/3N4/1n1N4/nNnn1nN1/4nnnn/1NNN2NN w - - 0 1
+k7/2K5/8/8/N7/5N2/1N1N4/N1N1NNNN w - - 0 1
+k7/4K3/1n5n/8/N3n3/4NN1N/Nnnn2nn/NNN2N1N b - - 0 1
+```
+
+</details>
+
+Bu ayrımın doğrulamasında GCC ve Clang ile beş hızlı test geçti. Derin profilin dört testi kaydedildi ve kale ve piyon oyun sonu 6 ply'da 11.030.083 düğümle yerelde doğrulandı. İlk derin Kaggle çalıştırmasının sonuçları yukarıda yer alıyor.
 
 ## İlk doğrulama sonuçları
 
@@ -72,5 +116,5 @@ Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0
 
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Altı atın bulunduğu `3nnnnk/8/8/8/8/8/8/KNN5 w - - 0 1` örneği varsayılan bütçede `undetermined` ve çıkış kodu 2 verdi. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Altı atın bulunduğu `3nnnnk/8/8/8/8/8/8/KNN5 w - - 0 1` örneği varsayılan bütçede `undetermined` ve çıkış kodu 2 verdi. Toplu taramada yasal mat yolu doğrulanan 34 konum daha belirsiz kaldı. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
