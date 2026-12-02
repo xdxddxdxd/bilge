@@ -179,9 +179,11 @@ Kural motorunun takip sürümü, bu 12 FEN'in tamamında varsayılan 250.000 bü
 
 Aynı Kaggle hedefi 16 yeni örnekle toplam 88 konumu kapsıyor. Bunların 12'sinde normal piyon alışı, geçerken alma veya piyon sürüşüyle başlayan yasal mat dizileri yeniden oynatılır. Vezir ve kale terfisi, iki renk ve yatay yansıma kapsanır. Dört yeni kapalı duvar örneğinde fil hareket edebilse de şahların ve filin erişebildiği grafik hiçbir mat veya kilidi açan hamle üretmez.
 
-İlk kısa denemede normal piyon alışlı örnek ile filli duvar örneği belirsiz kaldı. Arama, şah ve piyonlardan oluşan konumlarda piyonla başlayan mat yollarını ek bir adım derinlikte inceliyor. Piyonların önü rakip piyonlarla kapalıysa gevşetilmiş grafiğe aynı toplam bütçeden daha fazla pay ayırıyor. Yeni 16 örneğin tamamı varsayılan 250.000 bütçede yerelde beklenen sonuçla eşleşti. GCC ve Clang ile beş hızlı testin tamamı geçti. Güncel 88 konumun toplu sınıflandırması Kaggle'da aynı hücreyle çalıştırılır.
+İlk kısa denemede normal piyon alışlı örnek ile filli duvar örneği belirsiz kaldı. Arama, şah ve piyonlardan oluşan konumlarda piyonla başlayan mat yollarını ek bir adım derinlikte inceliyor. Piyonların önü rakip piyonlarla kapalıysa gevşetilmiş grafiğe aynı toplam bütçeden daha fazla pay ayırıyor. Yeni 16 örneğin tamamı varsayılan 250.000 bütçede yerelde beklenen sonuçla eşleşti. GCC ve Clang ile beş hızlı testin tamamı geçti.
+
+Kaggle, `1998d6c` sürümünü GCC 13.3.0 ile derledi. Beş hızlı test 3,22 saniyede geçti. Hedefli derin test 2,57 saniyede 88 konumun tamamını beklenen biçimde sınıflandırdı. Dağılım 32 karışık at–fil, 24 kapalı piyon duvarı, 16 bloke piyonlu mat, 12 piyon hamlesi ve terfi içeren mat ve 4 filli piyon duvarı örneğiydi. Varsayılan 250.000 bütçede belirsiz sonuç kalmadı. CTest hedefi `Passed` olarak işaretledi ve çıkış kodu 0 oldu.
 
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Toplu at taraması geçti. Genişletilen 88 örneklik paket Kaggle doğrulamasını bekliyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Toplu at taraması ve 88 örneklik genişletilmiş paket Kaggle'da geçti. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
