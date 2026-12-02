@@ -20,4 +20,8 @@ Tahtada iki şah ile iki ila beş hafif taş kaldığında ek bir arama, yasal h
 
 Tahtada yalnızca şahlar ve en az altı at olduğunda köşe matı hedefi iki şah ile gereken iki atın karelerini belirler. Aynı renkteki atlar, iki farklı at kullanılacak şekilde hedeflere atanır. Arama, bu kareleri kapatan atları ve matı engelleyebilecek savunmaları arama önceliğini belirlerken hesaba katar. Canlılık denetimi tahtadaki tüm taşlarla oynanan yasal bir mat dizisine dayanır.
 
+Bütün piyonların önünde rakip piyon bulunduğunda az hafif taşlı arama, piyonları yerinde tutarak şah ve hafif taş hamlelerini inceler. Aday köşe düzeni aramayı sıralar. Yasal hamleler ve gerçek mat, piyonların tahtadaki etkisiyle değerlendirilir.
+
+Çok sayıda at ve fil içeren piyonsuz konumlarda aday düzenler bir hafif taş çiftiyle oluşturulur. Filler kare rengine göre gruplanır. Arama bütçesi birkaç köşe matı adayı arasında paylaşılır. Her adayın denendiği tahtada bütün taşlar yer alır.
+
 Arama bütçesi dolduğunda durum `undetermined` olur. PGN'de oynanmış yasal bir mat dizisi kendi geçmişi için doğrudan canlılık kanıtıdır. Çözümlenemeyen oyun sonları ve varyantlar kabul raporunda açık kalır. [FIDE Satranç Kuralları](https://handbook.fide.com/chapter/E012023)

@@ -278,7 +278,10 @@ void game_rules() {
         "5bnk/8/8/8/8/8/8/KBNN4 b - - 0 1",
         "3nnnnk/8/8/8/8/8/8/KNN5 w - - 0 1",
         "2k5/8/K7/8/n7/8/n4n2/nn2n1n1 b - - 0 1",
-        "k7/4K3/1n5n/8/N3n3/4NN1N/Nnnn2nn/NNN2N1N b - - 0 1"
+        "k7/4K3/1n5n/8/N3n3/4NN1N/Nnnn2nn/NNN2N1N b - - 0 1",
+        "2b3BN/1n6/6n1/6B1/5n2/1N1k4/K7/3b4 w - - 0 1",
+        "8/3K2N1/1k6/8/8/2B4p/7P/8 w - - 0 1",
+        "8/7p/7P/7b/8/2K5/8/2k1n3 b - - 0 1"
     };
     for (const auto fen : other_minor_endings) {
         require(Game(Position::from_fen(fen)).status().termination == Termination::ongoing, fen);
@@ -298,6 +301,10 @@ void game_rules() {
     const Game six_knight_deadline(Position::from_fen("3nnnnk/8/8/8/8/8/8/KNN5 w - - 149 76"));
     require(six_knight_deadline.status().termination == Termination::dead_position,
         "a crowded-knight witness cannot extend past an automatic draw");
+
+    const Game blocked_pawn_deadline(Position::from_fen("8/3K2N1/1k6/8/8/2B4p/7P/8 w - - 149 76"));
+    require(blocked_pawn_deadline.status().termination == Termination::dead_position,
+        "a witness with blocked pawns cannot extend past an automatic draw");
 
     const Game same_color_bishops(Position::from_fen("7k/8/8/1B6/8/1B6/8/KB6 w - - 0 1"));
     require(same_color_bishops.status().termination == Termination::dead_position,

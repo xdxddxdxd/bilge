@@ -151,6 +151,14 @@ std::optional<MinorSetup> sparse_minor_setup(const Position& position) {
         if (piece.type == PieceType::none) {
             continue;
         }
+        if (piece.type == PieceType::pawn) {
+            const int forward = piece.color == Color::white ? 1 : -1;
+            const auto blocker = position.piece_at(square_at(file_of(square), rank_of(square) + forward));
+            if (blocker != Piece{PieceType::pawn, opponent(piece.color)}) {
+                return std::nullopt;
+            }
+            continue;
+        }
         if (piece.type == PieceType::king) {
             setup.squares[king_slot(piece.color)] = square;
             continue;
@@ -353,7 +361,9 @@ bool guided_mate(const Position& start, const Repetitions& history, std::size_t&
         }
         const int depth = static_cast<int>(position.halfmove_clock() - start.halfmove_clock());
         for (const auto move : moves) {
-            if (position.is_capture(move)) {
+            const auto piece = position.piece_at(move.from);
+            // Keep the halfmove clock monotonic and any blocked pawns fixed.
+            if (piece.type == PieceType::pawn || position.is_capture(move)) {
                 continue;
             }
             auto next = position;
@@ -362,12 +372,24 @@ bool guided_mate(const Position& start, const Repetitions& history, std::size_t&
                 continue;
             }
             auto layout = current.layout;
-            update(layout, move, position.piece_at(move.from));
+            update(layout, move, piece);
             const auto score = depth + 1 + 4 * estimate(layout);
             frontier.push({std::move(next), std::move(layout), score, order++});
         }
     }
     return false;
+}
+
+bool guided_minor_layout(const Position& start, const Repetitions& history, std::size_t& budget,
+    const MinorSetup& setup, const MinorLayout& target) {
+    return guided_mate(start, history, budget, setup.squares, [&](const MinorLayout& layout) {
+        return layout_distance(setup, layout, target);
+    }, [](MinorLayout& layout, Move move, Piece) {
+        const auto piece = std::find(layout.begin(), layout.end(), move.from);
+        if (piece != layout.end()) {
+            *piece = move.to;
+        }
+    });
 }
 
 bool sparse_minor_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
@@ -382,11 +404,7 @@ bool sparse_minor_mate(const Position& start, const Repetitions& history, std::s
     if (!target) {
         return false;
     }
-    return guided_mate(start, history, budget, setup->squares, [&](const MinorLayout& layout) {
-        return layout_distance(*setup, layout, *target);
-    }, [](MinorLayout& layout, Move move, Piece) {
-        *std::find(layout.begin(), layout.end(), move.from) = move.to;
-    });
+    return guided_minor_layout(start, history, budget, *setup, *target);
 }
 
 constexpr std::uint64_t square_bit(Square square) { return std::uint64_t{1} << square; }
@@ -589,6 +607,106 @@ bool crowded_knight_mate(const Position& start, const Repetitions& history, std:
     });
 }
 
+struct MinorPairGoal {
+    MinorSetup setup;
+    MateTarget target;
+};
+
+bool crowded_mixed_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
+    if (budget == 0) {
+        return false;
+    }
+    // Each side has a knight group and one bishop group for each square color.
+    std::array<std::vector<Square>, 6> groups;
+    std::array<Square, 2> kings{};
+    std::size_t minor_count = 0;
+    bool has_bishop = false;
+    for (Square square = 0; square < no_square; ++square) {
+        const auto piece = start.piece_at(square);
+        const auto side = king_slot(piece.color);
+        switch (piece.type) {
+        case PieceType::none: continue;
+        case PieceType::king:
+            kings[side] = square;
+            continue;
+        case PieceType::knight:
+            groups[side * 3].push_back(square);
+            break;
+        case PieceType::bishop: {
+            const auto color = static_cast<std::size_t>((file_of(square) + rank_of(square)) % 2);
+            groups[side * 3 + 1 + color].push_back(square);
+            has_bishop = true;
+            break;
+        }
+        default: return false;
+        }
+        ++minor_count;
+    }
+    if (!has_bishop || minor_count <= max_minor_pieces) {
+        return false;
+    }
+
+    std::vector<MinorPairGoal> goals;
+    for (const auto corner : corners) {
+        for (auto& group : groups) {
+            std::sort(group.begin(), group.end(), [&](Square left, Square right) {
+                return std::pair{king_distance(left, corner), left} <
+                    std::pair{king_distance(right, corner), right};
+            });
+        }
+        for (const auto defender : {Color::white, Color::black}) {
+            MinorPairGoal best;
+            for (std::size_t first = 0; first < groups.size(); ++first) {
+                for (std::size_t second = first; second < groups.size(); ++second) {
+                    const std::size_t second_index = first == second ? 1 : 0;
+                    if (groups[first].empty() || groups[second].size() <= second_index) {
+                        continue;
+                    }
+
+                    MinorSetup setup;
+                    setup.squares[0] = kings[0];
+                    setup.squares[1] = kings[1];
+                    setup.squares[2] = groups[first][0];
+                    setup.squares[3] = groups[second][second_index];
+                    setup.pieces[2] = start.piece_at(setup.squares[2]);
+                    setup.pieces[3] = start.piece_at(setup.squares[3]);
+                    setup.piece_count = 4;
+                    if (setup.pieces[2].color == defender && setup.pieces[3].color == defender) {
+                        continue;
+                    }
+
+                    MateTarget target;
+                    target.distance = best.target.distance;
+                    search_corner_layout(setup, corner, defender, target);
+                    if (target.layout) {
+                        best = {setup, target};
+                    }
+                }
+            }
+            if (best.target.layout) {
+                goals.push_back(std::move(best));
+            }
+        }
+    }
+    std::stable_sort(goals.begin(), goals.end(), [](const auto& left, const auto& right) {
+        return left.target.distance < right.target.distance;
+    });
+
+    const auto count = std::min(goals.size(), std::size_t{4});
+    for (std::size_t i = 0; i < count && budget != 0; ++i) {
+        // Leave room for a different corner when the first target is blocked.
+        const auto grant = budget / (count - i);
+        auto remaining = grant;
+        const auto& goal = goals[i];
+        const bool found = guided_minor_layout(start, history, remaining, goal.setup, *goal.target.layout);
+        budget -= grant - remaining;
+        if (found) {
+            return true;
+        }
+    }
+    return false;
+}
+
 struct Frame {
     Undo via;
     std::string key;
@@ -673,7 +791,8 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     auto minor_budget = std::min(remaining / 4, std::size_t{8'192});
     const auto initial_minor_budget = minor_budget;
     if (sparse_minor_mate(position, repetitions, minor_budget) ||
-        crowded_knight_mate(position, repetitions, minor_budget)) {
+        crowded_knight_mate(position, repetitions, minor_budget) ||
+        crowded_mixed_mate(position, repetitions, minor_budget)) {
         return MateReachability::possible;
     }
     const auto deep_budget = remaining - initial_minor_budget + minor_budget;

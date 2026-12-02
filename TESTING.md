@@ -151,9 +151,31 @@ subprocess.run([
 ], check=True)
 ```
 
-Yerelde 72 örneğin beklenen sonuçları, 242 mevcut at örneğinin mat dizileri ve kısa sınıflandırma doğrulandı. Uzun mat dizisi içeren bloke piyonlu iki örneğin yerel denemesi belirsiz döndü. 72 örneğin tam sınıflandırması Kaggle'da yürütülecek.
+Yerelde 72 örneğin beklenen sonuçları, 242 mevcut at örneğinin mat dizileri ve kısa sınıflandırma doğrulandı. Uzun mat dizisi içeren bloke piyonlu iki örneğin yerel denemesi belirsiz döndü. Kaggle'da `38f7dde` kaynak sürümünün hedefi derlendi ve 72 örneğin tamamı değerlendirildi. 32 at–fil örneğinin 31'i, 24 piyon duvarının tamamı ve bloke piyonlu 16 canlı örneğin 5'i beklenen şekilde sınıflandırıldı. Kesin sınıflandırmalar arasında beklenen sonuçla çelişen örnek görülmedi. 12 belirsiz sonuç nedeniyle CTest testi 5,44 saniye sonunda `Skipped` olarak işaretledi.
+
+<details>
+<summary>Karışık oyun sonu taramasında belirsiz kalan 12 FEN</summary>
+
+```text
+2b3BN/1n6/6n1/6B1/5n2/1N1k4/K7/3b4 w - - 0 1
+8/3K2N1/1k6/B7/8/7p/7P/8 b - - 0 1
+8/3K2N1/1k6/8/8/2B4p/7P/8 w - - 0 1
+8/7p/7P/7b/8/2K5/6n1/2k5 w - - 0 1
+8/7p/7P/7b/8/2K5/8/2k1n3 b - - 0 1
+k7/8/2K5/8/N4p1p/5P1P/4B3/8 b - - 0 1
+k7/8/2K5/1B6/N4p1p/5P1P/8/8 w - - 0 1
+8/8/3b1p1p/5P1P/8/8/2k5/Kn6 w - - 0 1
+8/4b3/5p1p/5P1P/8/8/2k5/Kn6 b - - 0 1
+2K1N3/8/k7/6p1/6P1/6p1/6P1/6B1 b - - 0 1
+8/3K4/8/1Nk5/5p1p/3n1P1P/8/1N3B2 w - - 0 1
+5n2/8/3N1p1p/5P1P/8/b7/K7/2k1n3 b - - 0 1
+```
+
+</details>
+
+Kural motorunun takip sürümü, bu 12 FEN'in tamamında varsayılan 250.000 bütçeyle `ongoing` döndürdü. Hızlı regresyonlar dokuz hafif taşlı örneği, iki farklı mat eden renkle bloke piyonları ve 149 yarım hamle sınırını kapsıyor. 72 örneğin güncel sürümle toplu sınıflandırması Kaggle doğrulamasına ayrıldı.
 
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Toplu at taraması geçti. Karışık oyun sonları ve piyon duvarı paketinin tam sınıflandırması Kaggle doğrulamasını bekliyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Toplu at taraması geçti. Karışık oyun sonları ve piyon duvarı paketinin takip sürümü Kaggle doğrulamasını bekliyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
