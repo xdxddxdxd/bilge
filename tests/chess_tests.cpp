@@ -230,6 +230,17 @@ void game_rules() {
     require(deadline.status().termination == Termination::dead_position,
         "a mating witness cannot extend past an automatic draw");
 
+    const auto other_minor_endings = {
+        "5b1k/8/8/8/8/8/8/KN6 w - - 0 1",
+        "5b1k/8/8/8/8/8/8/KN6 b - - 0 1",
+        "6nk/8/8/8/8/8/8/KB6 w - - 0 1",
+        "7k/8/8/8/8/8/8/KNN5 w - - 0 1",
+        "7k/8/8/8/8/8/8/KBN5 w - - 0 1"
+    };
+    for (const auto fen : other_minor_endings) {
+        require(Game(Position::from_fen(fen)).status().termination == Termination::ongoing, fen);
+    }
+
     constexpr std::array<std::string_view, 27> mating_witness{
         "a1a2", "g8f6", "a2a3", "f6d7", "a3a4", "h8g8", "a4a5", "g8f8", "b1c3",
         "f8e8", "c3d5", "e8d8", "d5b6", "d8c7", "a5b5", "c7b8", "b5c6", "b8a7",

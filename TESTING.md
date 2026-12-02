@@ -28,9 +28,13 @@ Hesaba özgü Kaggle kaynak kotaları paylaşılan çıktıda yer almıyor.
 
 ## Karşılıklı at doğrulaması
 
-Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0 1` konumu artık varsayılan 250.000 bütçede her iki hamle sırası için `ongoing` döndürüyor. Önceki 27 yarım hamlelik mat dizisi ayrı regresyon olarak korunuyor. Aynı konumda yarım hamle sayacı 149 olduğunda, otomatik beraberlikten önce mat yolu olmadığı doğrulandı. GCC 15.2 ve Clang 20.1.2 ile beş CTest testinin tamamı geçti. Bu değişikliğin Kaggle çalıştırması bekleniyor.
+Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0 1` konumu artık varsayılan 250.000 bütçede her iki hamle sırası için `ongoing` döndürüyor. Önceki 27 yarım hamlelik mat dizisi ayrı regresyon olarak korunuyor. Aynı konumda yarım hamle sayacı 149 olduğunda, otomatik beraberlikten önce mat yolu olmadığı doğrulandı. GCC 15.2 ve Clang 20.1.2 ile beş CTest testinin tamamı geçti. Kaggle, `4a94b61` sürümünde beş testin tamamını 1,51 saniyede geçti ve Perft 4 için 197.281 düğüm verdi.
+
+## İki hafif taşlı konumlar
+
+Önceden belirsiz kalan `5b1k/8/8/8/8/8/8/KN6 w - - 0 1` at–fil örneği, her iki hamle sırasında da varsayılan bütçede `ongoing` döndürüyor. Testler ayrıca karşı tarafın at oynadığı fil örneğini, çıplak şaha karşı iki atı ve fil ile atı kapsıyor. Tek renk karelerdeki fillerin ölü konum testi ve otomatik beraberlik sınırı geçmeye devam ediyor. GCC 15.2 ve Clang 20.1.2 ile beş testin tamamı geçti. Bu değişikliğin Kaggle çalıştırması bekleniyor.
 
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. At ve filin karşılıklı bulunduğu `5b1k/8/8/8/8/8/8/KN6 w - - 0 1` örneği varsayılan bütçede `undetermined` ve çıkış kodu 2 veriyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Üç hafif taşın bulunduğu `5b1k/8/8/8/8/8/8/KBN5 w - - 0 1` örneği varsayılan bütçede `undetermined` ve çıkış kodu 2 veriyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.

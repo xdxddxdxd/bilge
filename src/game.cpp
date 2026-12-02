@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <queue>
 #include <random>
+#include <stdexcept>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -119,46 +121,67 @@ bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t
     return false;
 }
 
-// The slots are white king, white knight, black king and black knight.
-using KnightSquares = std::array<Square, 4>;
+// The first two slots are the white and black kings. The other
+// slots track the two individual minor pieces throughout a witness.
+using MinorLayout = std::array<Square, 4>;
 
-std::optional<KnightSquares> opposed_knights(const Position& position) {
-    KnightSquares squares{no_square, no_square, no_square, no_square};
+struct MinorSetup {
+    MinorLayout squares{no_square, no_square, no_square, no_square};
+    std::array<Piece, 4> pieces{{{PieceType::king, Color::white},
+        {PieceType::king, Color::black}, {}, {}}};
+};
+
+std::size_t king_slot(Color color) {
+    return color == Color::white ? 0U : 1U;
+}
+
+std::optional<MinorSetup> two_minor_setup(const Position& position) {
+    MinorSetup setup;
+    std::size_t minor = 2;
     for (Square square = 0; square < no_square; ++square) {
         const auto piece = position.piece_at(square);
         if (piece.type == PieceType::none) {
             continue;
         }
-        if (piece.type != PieceType::king && piece.type != PieceType::knight) {
+        if (piece.type == PieceType::king) {
+            setup.squares[king_slot(piece.color)] = square;
+            continue;
+        }
+        if ((piece.type != PieceType::knight && piece.type != PieceType::bishop) ||
+            minor == setup.squares.size()) {
             return std::nullopt;
         }
-        const std::size_t slot = (piece.color == Color::white ? 0U : 2U) +
-            (piece.type == PieceType::king ? 0U : 1U);
-        if (squares[slot] != no_square) {
-            return std::nullopt;
-        }
-        squares[slot] = square;
+        setup.squares[minor] = square;
+        setup.pieces[minor] = piece;
+        ++minor;
     }
-    return std::find(squares.begin(), squares.end(), no_square) == squares.end() ?
-        std::optional{squares} : std::nullopt;
+    if (minor != setup.squares.size()) {
+        return std::nullopt;
+    }
+    return setup;
+}
+
+bool bishop_square_matches(const MinorSetup& setup, std::size_t slot, Square square) {
+    if (setup.pieces[slot].type != PieceType::bishop) {
+        return true;
+    }
+    const auto original = setup.squares[slot];
+    return (rank_of(original) + file_of(original)) % 2 == (rank_of(square) + file_of(square)) % 2;
 }
 
 int king_distance(Square from, Square to) {
     return std::max(std::abs(file_of(from) - file_of(to)), std::abs(rank_of(from) - rank_of(to)));
 }
 
-bool knight_attacks(Square from, Square to) {
-    return std::abs(file_of(from) - file_of(to)) * std::abs(rank_of(from) - rank_of(to)) == 2;
-}
-
-std::string knight_layout_fen(const KnightSquares& squares) {
-    constexpr std::array<char, 4> pieces{'K', 'N', 'k', 'n'};
+std::string minor_layout_fen(const MinorSetup& setup, const MinorLayout& layout, Color defender) {
+    constexpr std::string_view white_symbols = " PNBRQK";
+    constexpr std::string_view black_symbols = " pnbrqk";
     std::string fen;
     for (int rank = 7; rank >= 0; --rank) {
         int empty = 0;
         for (int file = 0; file < 8; ++file) {
-            const auto piece = std::find(squares.begin(), squares.end(), square_at(file, rank));
-            if (piece == squares.end()) {
+            const auto slot = std::find(layout.begin(), layout.end(), square_at(file, rank));
+            if (slot == layout.end()) {
                 ++empty;
                 continue;
             }
@@ -166,7 +189,9 @@ std::string knight_layout_fen(const KnightSquares& squares) {
                 fen += static_cast<char>('0' + empty);
                 empty = 0;
             }
-            fen += pieces[static_cast<std::size_t>(piece - squares.begin())];
+            const auto piece = setup.pieces[static_cast<std::size_t>(slot - layout.begin())];
+            const auto symbols = piece.color == Color::white ? white_symbols : black_symbols;
+            fen += symbols[static_cast<std::size_t>(piece.type)];
         }
         if (empty != 0) {
             fen += static_cast<char>('0' + empty);
@@ -175,90 +200,99 @@ std::string knight_layout_fen(const KnightSquares& squares) {
             fen += '/';
         }
     }
-    return fen + " b - - 0 1";
+    return fen + (defender == Color::white ? " w - - 0 1" : " b - - 0 1");
 }
 
-std::optional<KnightSquares> corner_mate_layout() {
-    constexpr auto corner = square_at(0, 0);
-    constexpr std::array neighboring_squares{square_at(0, 1), square_at(1, 0), square_at(1, 1)};
-    constexpr std::array checking_squares{square_at(1, 2), square_at(2, 1)};
-    for (const auto checking_knight : checking_squares) {
-        for (const auto defending_knight : neighboring_squares) {
-            for (int rank = 0; rank <= 2; ++rank) {
-                for (int file = 0; file <= 2; ++file) {
-                    const auto king = square_at(file, rank);
-                    if (king_distance(king, corner) < 2 || king == checking_knight ||
-                        knight_attacks(defending_knight, king)) {
+// Distance only orders the witness search. Positive results still come
+// from a sequence of legal moves ending at a verified checkmate.
+int layout_distance(const MinorSetup& setup, const MinorLayout& board, const MinorLayout& target) {
+    int distance = king_distance(board[0], target[0]) + king_distance(board[1], target[1]);
+    for (std::size_t slot = 2; slot < board.size(); ++slot) {
+        const int df = std::abs(file_of(board[slot]) - file_of(target[slot]));
+        const int dr = std::abs(rank_of(board[slot]) - rank_of(target[slot]));
+        if (setup.pieces[slot].type == PieceType::bishop) {
+            distance += board[slot] == target[slot] ? 0 : (df == dr ? 1 : 2);
+        } else {
+            distance += (df + dr + 2) / 3;
+        }
+    }
+    return distance;
+}
+
+bool is_mate_layout(const MinorSetup& setup, const MinorLayout& layout, Color defender) {
+    try {
+        const auto position = Position::from_fen(minor_layout_fen(setup, layout, defender));
+        return position.in_check(defender) && !position.has_legal_move();
+    } catch (const std::invalid_argument&) {
+        // A generated layout can leave the side that just moved in check.
+        return false;
+    }
+}
+
+std::optional<MinorLayout> nearest_minor_mate(const MinorSetup& setup) {
+    std::optional<MinorLayout> nearest;
+    int best = std::numeric_limits<int>::max();
+    for (const int corner_file : {0, 7}) {
+        for (const int corner_rank : {0, 7}) {
+            const auto corner = square_at(corner_file, corner_rank);
+            std::array<Square, 9> vicinity{};
+            for (std::size_t i = 0; i < vicinity.size(); ++i) {
+                const int df = static_cast<int>(i % 3);
+                const int dr = static_cast<int>(i / 3);
+                vicinity[i] = square_at(corner_file == 0 ? df : 7 - df,
+                    corner_rank == 0 ? dr : 7 - dr);
+            }
+
+            for (const auto defender : {Color::white, Color::black}) {
+                const auto attacking_slot = king_slot(opponent(defender));
+                MinorLayout layout{};
+                layout[king_slot(defender)] = corner;
+                for (const auto king : vicinity) {
+                    if (king_distance(king, corner) < 2) {
                         continue;
                     }
-                    const KnightSquares layout{king, checking_knight, corner, defending_knight};
-                    const auto position = Position::from_fen(knight_layout_fen(layout));
-                    if (position.in_check(position.turn()) && !position.has_legal_move()) {
-                        return layout;
+                    layout[attacking_slot] = king;
+                    for (const auto first : vicinity) {
+                        if (first == corner || first == king || !bishop_square_matches(setup, 2, first)) {
+                            continue;
+                        }
+                        layout[2] = first;
+                        for (const auto second : vicinity) {
+                            if (second == corner || second == king || second == first ||
+                                !bishop_square_matches(setup, 3, second)) {
+                                continue;
+                            }
+                            layout[3] = second;
+                            const auto distance = layout_distance(setup, setup.squares, layout);
+                            if (distance < best && is_mate_layout(setup, layout, defender)) {
+                                nearest = layout;
+                                best = distance;
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    return std::nullopt;
-}
-
-// Distance only orders the witness search. Every edge is a generated legal
-// move, and the witness must end at a position verified as checkmate.
-int layout_distance(const KnightSquares& board, const KnightSquares& target) {
-    int distance = 0;
-    for (const auto slot : {0U, 2U}) {
-        distance += king_distance(board[slot], target[slot]);
-        const auto from = board[slot + 1];
-        const auto to = target[slot + 1];
-        const int taxi = std::abs(file_of(from) - file_of(to)) +
-            std::abs(rank_of(from) - rank_of(to));
-        distance += (taxi + 2) / 3;
-    }
-    return distance;
-}
-
-KnightSquares nearest_mate_layout(const KnightSquares& start, const KnightSquares& corner) {
-    auto nearest = corner;
-    int best = layout_distance(start, nearest);
-    for (unsigned symmetry = 0; symmetry < 8; ++symmetry) {
-        auto target = corner;
-        for (auto& square : target) {
-            int file = file_of(square);
-            int rank = rank_of(square);
-            if ((symmetry & 1U) != 0) {
-                std::swap(file, rank);
-            }
-            square = square_at((symmetry & 2U) != 0 ? 7 - file : file,
-                (symmetry & 4U) != 0 ? 7 - rank : rank);
-        }
-        for (unsigned color = 0; color < 2; ++color) {
-            const auto distance = layout_distance(start, target);
-            if (distance < best) {
-                nearest = target;
-                best = distance;
-            }
-            std::swap(target[0], target[2]);
-            std::swap(target[1], target[3]);
-        }
-    }
     return nearest;
 }
 
-bool opposed_knights_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
-    const auto squares = opposed_knights(start);
-    if (budget == 0 || !squares) {
+bool sparse_minor_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
+    if (budget == 0) {
         return false;
     }
-    const auto corner = corner_mate_layout();
-    if (!corner) {
+    const auto setup = two_minor_setup(start);
+    if (!setup) {
         return false;
     }
-    const auto target = nearest_mate_layout(*squares, *corner);
+    const auto target = nearest_minor_mate(*setup);
+    if (!target) {
+        return false;
+    }
 
     struct Candidate {
         Position position;
-        KnightSquares squares;
+        MinorLayout squares;
         int score;
         std::size_t order;
     };
@@ -269,7 +303,7 @@ bool opposed_knights_mate(const Position& start, const Repetitions& history, std
         frontier(lower_priority);
     std::unordered_set<std::string> seen{start.repetition_key()};
     std::size_t order = 0;
-    frontier.push({start, *squares, layout_distance(*squares, target), order++});
+    frontier.push({start, setup->squares, layout_distance(*setup, setup->squares, *target), order++});
 
     while (budget != 0 && !frontier.empty()) {
         const auto current = frontier.top();
@@ -303,7 +337,7 @@ bool opposed_knights_mate(const Position& start, const Repetitions& history, std
             }
             auto next_squares = current.squares;
             *std::find(next_squares.begin(), next_squares.end(), move.from) = move.to;
-            const auto score = depth + 1 + 4 * layout_distance(next_squares, target);
+            const auto score = depth + 1 + 4 * layout_distance(*setup, next_squares, *target);
             frontier.push({std::move(next), next_squares, score, order++});
         }
     }
@@ -391,12 +425,12 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
         return MateReachability::possible;
     }
     const auto remaining = reserved_for_exact + witness_budget;
-    auto knight_budget = std::min(remaining / 4, std::size_t{8'192});
-    const auto initial_knight_budget = knight_budget;
-    if (opposed_knights_mate(position, repetitions, knight_budget)) {
+    auto minor_budget = std::min(remaining / 4, std::size_t{8'192});
+    const auto initial_minor_budget = minor_budget;
+    if (sparse_minor_mate(position, repetitions, minor_budget)) {
         return MateReachability::possible;
     }
-    const auto deep_budget = remaining - initial_knight_budget + knight_budget;
+    const auto deep_budget = remaining - initial_minor_budget + minor_budget;
     auto sample_budget = std::min(deep_budget / 2, std::size_t{16'384});
     const auto exact_budget = deep_budget - sample_budget;
     if (sampled_mate(position, repetitions, sample_budget)) {
