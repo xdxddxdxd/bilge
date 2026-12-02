@@ -126,10 +126,29 @@ Kaggle'da paylaşılan takip çalıştırması GCC 13.3.0 ile derlendi. At taram
 - 24 kapalı piyon duvarı örneğinde şahların erişebileceği bütün konumlar taranır. Piyon hamlesi, taş alma veya mat içeren bir devam varsa örnek reddedilir. Duvarın yüksekliği, yansıması, şahların başlangıç kareleri ve hamle sırası değiştirilir.
 - Bloke piyon içeren 16 ek örnek yasal mat dizileriyle doğrulanır.
 
-Örnekler test verisidir. Motorun kesin sınıflandırması beklenen sonuçla çelişirse test hata verir. Bütçe yetersiz kalırsa FEN ve beklenen sonuç yazılır. CTest bu durumda `Skipped` gösterir. Kaggle'da yalnızca bu paketi çalıştırmak için derin derlemede şu seçimi kullanın.
+Örnekler test verisidir. Motorun kesin sınıflandırması beklenen sonuçla çelişirse test hata verir. Bütçe yetersiz kalırsa FEN ve beklenen sonuç yazılır. CTest bu durumda `Skipped` gösterir. Kaggle'da kaynak çekme hücresini çalıştırdıktan sonra aşağıdaki hücreyi bütünüyle çalıştırın. Hücre derin testleri etkinleştirir, bu testin hedefini derler ve derlediği klasörden çalıştırır. Test seçilemezse CTest hata verir.
 
-```sh
-ctest --test-dir /kaggle/working/engine-build-deep -R '^chess_dead_position_batch$' --verbose
+```python
+from pathlib import Path
+import subprocess
+
+work = Path("/kaggle/working")
+source = work / "engine-source"
+build = work / "engine-build-deep"
+
+subprocess.run([
+    "cmake", "-S", str(source), "-B", str(build),
+    "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON",
+    "-DCHESS_EXTENDED_TESTS=ON",
+], check=True)
+subprocess.run([
+    "cmake", "--build", str(build),
+    "--target", "chess_dead_position_batch", "--parallel",
+], check=True)
+subprocess.run([
+    "ctest", "--test-dir", str(build),
+    "-R", "^chess_dead_position_batch$", "--no-tests=error", "--verbose",
+], check=True)
 ```
 
 Yerelde 72 örneğin beklenen sonuçları, 242 mevcut at örneğinin mat dizileri ve kısa sınıflandırma doğrulandı. Uzun mat dizisi içeren bloke piyonlu iki örneğin yerel denemesi belirsiz döndü. 72 örneğin tam sınıflandırması Kaggle'da yürütülecek.
