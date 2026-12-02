@@ -264,3 +264,9 @@ PC'de beş hızlı kural testine ek olarak `./build/chess_model_tests --smoke` a
 Paylaşılan `phase3-943c5324f00c.log` çıktısında `943c5324f00ce57c248a6705bf1c08a11e9fd6f7` kaynak sürümü GCC 13.3.0 ile `Release` olarak derlendi. `chess_model` 0,56 saniyede geçti. Toplam CTest süresi 0,57 saniye oldu.
 
 Kaggle koşusu tohum `1` ve sıfır SGD adımıyla `phase3-943c5324f00c-seed-1.bwdl` dosyasını üretti ve diskteki dosyayı yükleyerek başlangıç konumu için WDL tahminini hesapladı. [Başlangıç modeli kaydı](MODEL_HISTORY.md#ilk-başlangıç-modeli)
+
+## Aşama 0–3 toplu doğrulaması
+
+Kaggle not defterindeki `RUN_ACCEPTANCE_TESTS = True` ayarı dört plan belgesini kontrol eder ve tek bir kaynak commit'inden bütün test hedeflerini derler. 11 kural ve derin Perft testinin ardından bağımsız yasal hamle karşılaştırması, arama testi, model testi ve başlangıç checkpoint'i gidiş-dönüşü çalışır. Başarı satırı `Aşama 0–3 toplu doğrulaması geçti` olur. Rapor `acceptance-<commit>.log`, karşılaştırma ayrıntıları `legal-moves-<commit>.json` dosyasına yazılır.
+
+Genel ölü konum doğrulaması açık bir kural maddesidir. Aşama 4'ün ilk self-play koşusundan önce özel arşive örnek aktarım ve kesinti sonrası geri yükleme ayrıca doğrulanır.

@@ -26,12 +26,12 @@ def write_line(report, line):
     report.flush()
 
 
-def run_logged(report, command):
+def run_logged(report, command, *, env=None):
     write_line(report, f"\n$ {shlex.join(command)}\n")
     lines = []
     with subprocess.Popen(
         command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace",
+        text=True, encoding="utf-8", errors="replace", env=env,
     ) as process:
         for line in process.stdout:
             write_line(report, line)

@@ -194,6 +194,7 @@ def build_probe():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, help="Use an already compiled chess_legal_probe")
+    parser.add_argument("--source-commit", help="Record the commit used to build an existing --probe")
     parser.add_argument("--depth", type=int, default=4, help="Number of move-set levels from each reference")
     parser.add_argument("--games", type=int, default=64, help="Number of synthetic random games")
     parser.add_argument("--plies", type=int, default=160, help="Maximum half-moves per synthetic game")
@@ -203,7 +204,7 @@ def main():
     if args.depth < 1 or args.games < 0 or args.plies < 0:
         parser.error("depth must be positive and games and plies must be nonnegative")
 
-    commit = None
+    commit = args.source_commit
     if args.probe is None:
         args.probe, default_report, commit = build_probe()
         if args.report is None:
