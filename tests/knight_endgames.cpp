@@ -1,20 +1,16 @@
-#include "chess/game.hpp"
+#include "quiet_mate_fixtures.hpp"
 
 #include <array>
-#include <cstdlib>
 #include <iostream>
-#include <optional>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <vector>
 
 namespace {
 
 using namespace chess;
-using Board = std::array<char, no_square>;
+using namespace test_fixtures;
 using Counts = std::array<unsigned, 2>;
 
 constexpr unsigned maximum_knights = 10;
@@ -30,32 +26,6 @@ char knight_symbol(Color color) {
 
 char king_symbol(Color color) {
     return color == Color::white ? 'K' : 'k';
-}
-
-std::string fen(const Board& board, Color turn) {
-    std::string result;
-    for (int rank = 7; rank >= 0; --rank) {
-        int empty = 0;
-        for (int file = 0; file < 8; ++file) {
-            const char piece = board[square_at(file, rank)];
-            if (piece == '\0') {
-                ++empty;
-            } else {
-                if (empty != 0) {
-                    result += static_cast<char>('0' + empty);
-                    empty = 0;
-                }
-                result += piece;
-            }
-        }
-        if (empty != 0) {
-            result += static_cast<char>('0' + empty);
-        }
-        if (rank != 0) {
-            result += '/';
-        }
-    }
-    return result + (turn == Color::white ? " w - - 0 1" : " b - - 0 1");
 }
 
 Board mating_layout(Counts counts, Color attacker) {
@@ -85,94 +55,10 @@ Board mating_layout(Counts counts, Color attacker) {
     return board;
 }
 
-struct Predecessor {
-    Board board;
-    Position position;
-    Move move;
-};
-
-std::optional<Predecessor> find_predecessor(const Board& board, const Position& current,
-    const std::unordered_set<std::string>& later, std::mt19937& random) {
-    const auto mover = opponent(current.turn());
-    std::vector<Move> candidates;
-    for (Square to = 0; to < no_square; ++to) {
-        const bool king = board[to] == king_symbol(mover);
-        if (!king && board[to] != knight_symbol(mover)) {
-            continue;
-        }
-        for (Square from = 0; from < no_square; ++from) {
-            if (board[from] != '\0') {
-                continue;
-            }
-            const int df = std::abs(file_of(from) - file_of(to));
-            const int dr = std::abs(rank_of(from) - rank_of(to));
-            if (king ? df <= 1 && dr <= 1 : df * dr == 2) {
-                candidates.push_back({from, to});
-            }
-        }
-    }
-    if (candidates.empty()) {
-        return std::nullopt;
-    }
-
-    const auto offset = random() % candidates.size();
-    const auto current_key = current.repetition_key();
-    for (std::size_t i = 0; i < candidates.size(); ++i) {
-        const auto move = candidates[(offset + i) % candidates.size()];
-        auto earlier = board;
-        earlier[move.from] = earlier[move.to];
-        earlier[move.to] = '\0';
-        try {
-            const auto position = Position::from_fen(fen(earlier, mover));
-            if (later.contains(position.repetition_key())) {
-                continue;
-            }
-            auto replay = position;
-            if (replay.make_move(move) && replay.repetition_key() == current_key) {
-                return Predecessor{earlier, position, move};
-            }
-        } catch (const std::invalid_argument&) {
-            // A candidate predecessor can leave its non-moving king in check.
-        }
-    }
-    return std::nullopt;
-}
-
-struct WitnessStep {
-    Position start;
-    Move move;
-};
-
 std::vector<WitnessStep> make_witness(Counts counts) {
     const auto attacker = counts[0] == 0 ? Color::black : Color::white;
-    const auto goal = mating_layout(counts, attacker);
-    const auto mate = Position::from_fen(fen(goal, opponent(attacker)));
-    if (Game(mate).status(0).termination != Termination::checkmate) {
-        throw std::runtime_error("Knight fixture did not produce checkmate");
-    }
-
-    std::mt19937 random(0x574c'02a1U + counts[0] * 11U + counts[1]);
-    for (unsigned attempt = 0; attempt < 8; ++attempt) {
-        auto board = goal;
-        auto current = mate;
-        std::vector<WitnessStep> steps;
-        std::unordered_set<std::string> keys{current.repetition_key()};
-        while (steps.size() < witness_length) {
-            const auto previous = find_predecessor(board, current, keys, random);
-            if (!previous) {
-                break;
-            }
-            board = previous->board;
-            current = previous->position;
-            keys.insert(current.repetition_key());
-            steps.push_back({current, previous->move});
-        }
-        if (steps.size() == witness_length) {
-            return steps;
-        }
-    }
-    throw std::runtime_error("Could not generate a knight mating witness for " +
-        std::to_string(counts[0]) + " vs " + std::to_string(counts[1]));
+    return make_quiet_witness(mating_layout(counts, attacker), opponent(attacker),
+        0x574c'02a1U + counts[0] * 11U + counts[1], witness_length);
 }
 
 struct Coverage {
@@ -218,16 +104,7 @@ void check_material(Counts counts, bool classify, Coverage& coverage) {
 
     const auto steps = make_witness(counts);
     for (const auto length : {witness_length - 1, witness_length}) {
-        const auto& position = steps[length - 1].start;
-        Game replay(position);
-        for (std::size_t i = length; i != 0; --i) {
-            if (!replay.replay(steps[i - 1].move)) {
-                throw std::runtime_error("Invalid knight witness for " + position.fen());
-            }
-        }
-        if (replay.status(0).termination != Termination::checkmate) {
-            throw std::runtime_error("Knight witness did not reach checkmate for " + position.fen());
-        }
+        const auto& position = verify_mate(steps, length);
         check_fixture(position, Termination::ongoing, classify, coverage);
     }
 }

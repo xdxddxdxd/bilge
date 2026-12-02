@@ -24,7 +24,7 @@ cmake --build build --parallel
 ctest --test-dir build -L extended --verbose
 ```
 
-Kaggle not defterinde `RUN_EXTENDED_TESTS = True` ayarıyla hızlı ve derin paket birlikte çalışır. Derin paket dört Perft testine ek olarak toplu at konumu taramasını içerir.
+Kaggle not defterinde `RUN_EXTENDED_TESTS = True` ayarıyla hızlı ve derin paket birlikte çalışır. Derin paket dört Perft testine ek olarak toplu at konumu taramasını ve karışık oyun sonu ile piyon duvarı testini içerir.
 
 ### Toplu at konumu taraması
 
@@ -120,7 +120,21 @@ Güncellenen kural motoru, önceki Kaggle taramasında belirsiz kalan 34 FEN'in 
 
 Kaggle'da paylaşılan takip çalıştırması GCC 13.3.0 ile derlendi. At taraması 15,31 saniyede 242 örneğin 242'sini beklenen biçimde sınıflandırdı ve hiçbir belirsiz sonuç vermedi. Ayrı altı at örneği de `ongoing` döndürdü. Dört derin Perft testi dahil `extended` etiketli beş testin tamamı 39,83 saniyede geçti. CTest çıkış kodu 0 oldu. Paylaşılan çıktı kaynak commit kimliğini içermiyor.
 
+## Karışık oyun sonları ve piyon duvarları
+
+- 32 at–fil oyun sonunda sabit tohumlu 12 veya 13 yarım hamlelik mat dizileri doğrulanır. İki renk de mat eden taraf olarak kullanılır.
+- 24 kapalı piyon duvarı örneğinde şahların erişebileceği bütün konumlar taranır. Piyon hamlesi, taş alma veya mat içeren bir devam varsa örnek reddedilir. Duvarın yüksekliği, yansıması, şahların başlangıç kareleri ve hamle sırası değiştirilir.
+- Bloke piyon içeren 16 ek örnek yasal mat dizileriyle doğrulanır.
+
+Örnekler test verisidir. Motorun kesin sınıflandırması beklenen sonuçla çelişirse test hata verir. Bütçe yetersiz kalırsa FEN ve beklenen sonuç yazılır. CTest bu durumda `Skipped` gösterir. Kaggle'da yalnızca bu paketi çalıştırmak için derin derlemede şu seçimi kullanın.
+
+```sh
+ctest --test-dir /kaggle/working/engine-build-deep -R '^chess_dead_position_batch$' --verbose
+```
+
+Yerelde 72 örneğin beklenen sonuçları, 242 mevcut at örneğinin mat dizileri ve kısa sınıflandırma doğrulandı. Uzun mat dizisi içeren bloke piyonlu iki örneğin yerel denemesi belirsiz döndü. 72 örneğin tam sınıflandırması Kaggle'da yürütülecek.
+
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Toplu at taraması geçti. Bir sonraki kapsam, karışık at–fil oyun sonları ve kilitli piyon konumları için daha geniş bir test kümesidir. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Toplu at taraması geçti. Karışık oyun sonları ve piyon duvarı paketinin tam sınıflandırması Kaggle doğrulamasını bekliyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.

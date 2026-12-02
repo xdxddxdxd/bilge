@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(chess_engine VERSION 0.1.0 LANGUAGES CXX)
 include(CTest)
-option(CHESS_EXTENDED_TESTS "Enable deep Perft and knight endgame tests" OFF)
+option(CHESS_EXTENDED_TESTS "Enable deep Perft and endgame tests" OFF)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(chess src/position.cpp src/game.cpp src/notation.cpp)
@@ -39,6 +39,12 @@ if(BUILD_TESTING)
         enable_warnings(chess_knight_endgames)
         add_test(NAME chess_knight_endgames COMMAND chess_knight_endgames)
         set_tests_properties(chess_knight_endgames PROPERTIES LABELS extended SKIP_RETURN_CODE 2)
+
+        add_executable(chess_dead_position_batch tests/dead_positions.cpp)
+        target_link_libraries(chess_dead_position_batch PRIVATE chess)
+        enable_warnings(chess_dead_position_batch)
+        add_test(NAME chess_dead_position_batch COMMAND chess_dead_position_batch)
+        set_tests_properties(chess_dead_position_batch PROPERTIES LABELS extended SKIP_RETURN_CODE 2)
 
         foreach(position IN ITEMS start kiwipete endgame promotion)
             add_test(NAME chess_perft_deep_${position}
