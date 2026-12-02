@@ -278,3 +278,9 @@ Genel ölü konum doğrulaması açık bir kural maddesidir. Aşama 4'ün ilk se
 - Aşama 1'in 11 hedefi 47,05 saniyede geçti. 242 at ve 104 ölü konum örneğinin tamamı beklenen sonuca ulaştı.
 - Bağımsız karşılaştırmada 287.371 konum ve 11.284.723 yasal hamle eşleşti. Hamle sonrası FEN ve geri alma denetimi 260.416 kez geçti. Karşılaştırma 77,62 saniye sürdü.
 - Aşama 2 arama testi 6,31 saniyede, Aşama 3 model testi 0,58 saniyede geçti. Tohum `1` ile üretilen checkpoint, ilk Kaggle model dosyasıyla aynı SHA-256 özetini verdi. [Başlangıç modeli](MODEL_HISTORY.md#ilk-başlangıç-modeli)
+
+## Aşama 4 sentetik arşiv provası
+
+`python -B kaggle/run_archive_probe.py --cli build/chess_cli` mevcut derlemeyle kısa provayı çalıştırır. `--cli` verilmeden Kaggle'da çalıştırıldığında motoru derler ve `archive-probe-<commit>.log` raporunu üretir. Sentetik iki işin hareketleri motorla yeniden oynatılır. Prova, manifest öncesi kesintiyi, aynı parça için tekrar denemeyi, yarım kalan işin yeni denemesini, tamamlanmış kayıtların birleştirilmesini ve bozuk verinin reddedilmesini sınar.
+
+Bu prova geçici dizindeki ekleri ve manifestleri kullanır. Aşama 4'ün canlı aktarım ve geri yükleme doğrulaması için aynı akış belirlenen özel GitHub arşivinde ayrıca çalıştırılır.
