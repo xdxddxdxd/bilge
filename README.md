@@ -11,7 +11,7 @@ Kaggle'da özel not defteriyle, Linux'ta C++20 derleyicisi ve CMake ile çalış
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -L quick --output-on-failure
 ```
 
 ```sh

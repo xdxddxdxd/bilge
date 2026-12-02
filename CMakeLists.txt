@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(chess_engine VERSION 0.1.0 LANGUAGES CXX)
 include(CTest)
+option(CHESS_EXTENDED_TESTS "Enable deep Perft tests" OFF)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(chess src/position.cpp src/game.cpp src/notation.cpp)
@@ -29,4 +30,14 @@ if(BUILD_TESTING)
     add_test(NAME chess_cli_perft COMMAND chess_cli perft 3)
     set_tests_properties(chess_cli_perft PROPERTIES PASS_REGULAR_EXPRESSION "^8902")
     add_test(NAME chess_cli_pgn COMMAND chess_cli pgn validate "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/variations.pgn")
+    set_tests_properties(chess_perft chess_rules chess_notation chess_cli_perft chess_cli_pgn
+        PROPERTIES LABELS quick)
+
+    if(CHESS_EXTENDED_TESTS)
+        foreach(position IN ITEMS start kiwipete endgame promotion)
+            add_test(NAME chess_perft_deep_${position}
+                COMMAND chess_tests perft_deep_${position})
+            set_tests_properties(chess_perft_deep_${position} PROPERTIES LABELS extended)
+        endforeach()
+    endif()
 endif()

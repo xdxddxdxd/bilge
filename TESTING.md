@@ -3,7 +3,7 @@
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -L quick --output-on-failure
 ```
 
 - Başlangıç ve diğer beş referans Perft konumu hamle ağacının boyutunu doğrular. Perft, maç düzeyi beraberlikleri uygulamadan yasal hamle ağacını sayar. [Referans Perft sonuçları](https://chessprogramming.org/Perft_Results)
@@ -11,6 +11,22 @@ ctest --test-dir build --output-on-failure
 - FEN testleri tüm altı alanı, bozuk girdileri ve uzun hamle dizilerinin geri alınmasını kapsar. PGN testleri SAN ayrıştırma, alternatif dallar ve yorumların gidiş-dönüşünü kapsar. [PGN biçim şartnamesi](https://www.saremba.de/chessgml/standards/pgn/pgn-complete.htm)
 - İlk self-play öncesi arşiv denemesi doğrulanmış yüklemeyi, bağlantı kesintisini, kısmi dosyayı, bozuk SHA-256 özetini, eski şema okumayı ve yinelenen aktarımı kapsar.
 - İlk model karşılaştırmasında değerlendirme manifesti eğitimden ayrılır. Renkler ters çevrilerek eşleşmeler yapılır ve eşit arama bütçesi kullanılır. Kayıp eğrisi, saha gücü ölçümünü tamamlar.
+
+## Yerel ve Kaggle test akışı
+
+Küçük kod değişikliklerinde beş `quick` testi yerelde çalıştırılır. Kaggle, aşama tamamlanırken Linux derlemesini ve derin doğrulamayı çalıştırmak için kullanılır. `CHESS_EXTENDED_TESTS` CMake seçeneği varsayılan olarak kapalıdır.
+
+Derin paket dört referans sayımı ekler. Başlangıç konumunda 6 ply için 119.060.324, Kiwipete'de 5 ply için 193.690.690, kale ve piyon oyun sonunda 6 ply için 11.030.083, terfi içeren referans konumunda 5 ply için 15.833.292 düğüm beklenir. [Başlangıç konumu sayımları](https://chessprogramming.org/Initial_Position_Summary), [Diğer referans sayımları](https://chessprogramming.org/Perft_Results)
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCHESS_EXTENDED_TESTS=ON
+cmake --build build --parallel
+ctest --test-dir build -L extended --output-on-failure
+```
+
+Kaggle not defterinde `RUN_EXTENDED_TESTS = True` ayarıyla hızlı ve derin paket birlikte çalışır.
+
+Bu ayrımın doğrulamasında GCC ve Clang ile beş hızlı test geçti. Derin profilin dört testi kaydedildi ve kale ve piyon oyun sonu 6 ply'da 11.030.083 düğümle yerelde doğrulandı. Tam derin paketin Kaggle çalıştırması aşama doğrulamasında yapılacak.
 
 ## İlk doğrulama sonuçları
 

@@ -41,23 +41,32 @@ bool legal(const Position& position, std::string_view input) {
     return std::find(moves.begin(), moves.end(), move(input)) != moves.end();
 }
 
+struct PerftReference {
+    std::string_view fen;
+    std::array<std::uint64_t, 5> counts;
+};
+constexpr std::array<PerftReference, 6> perft_references{{
+    {initial_fen, {20, 400, 8902, 197281, 4865609}},
+    {"r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        {48, 2039, 97862, 4085603, 0}},
+    {"8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", {14, 191, 2812, 43238, 674624}},
+    {"r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+        {6, 264, 9467, 422333, 0}},
+    {"rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", {44, 1486, 62379, 2103487, 0}},
+    {"r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+        {46, 2079, 89890, 3894594, 0}}
+}};
+
+void check_perft(const Position& position, unsigned depth, std::uint64_t expected) {
+    const auto actual = perft(position, depth);
+    if (actual != expected) {
+        throw std::runtime_error("Perft " + std::to_string(depth) + " for " + position.fen() +
+            ": expected " + std::to_string(expected) + ", got " + std::to_string(actual));
+    }
+}
+
 void perft_suite() {
-    struct Reference {
-        std::string_view fen;
-        std::array<std::uint64_t, 5> counts;
-    };
-    constexpr std::array<Reference, 6> references{{
-        {initial_fen, {20, 400, 8902, 197281, 4865609}},
-        {"r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
-            {48, 2039, 97862, 4085603, 0}},
-        {"8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", {14, 191, 2812, 43238, 674624}},
-        {"r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
-            {6, 264, 9467, 422333, 0}},
-        {"rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", {44, 1486, 62379, 2103487, 0}},
-        {"r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
-            {46, 2079, 89890, 3894594, 0}}
-    }};
-    for (const auto& reference : references) {
+    for (const auto& reference : perft_references) {
         const auto position = Position::from_fen(reference.fen);
         require(position.fen() == reference.fen, "reference FEN round-trip");
         require(perft(position, 0) == 1, "depth zero counts the root position");
@@ -66,14 +75,32 @@ void perft_suite() {
             if (expected == 0) {
                 break;
             }
-            const auto actual = perft(position, depth);
-            if (actual != expected) {
-                throw std::runtime_error("Perft " + std::to_string(depth) + " for " +
-                    std::string(reference.fen) + ": expected " + std::to_string(expected) +
-                    ", got " + std::to_string(actual));
-            }
+            check_perft(position, depth, expected);
         }
     }
+}
+
+void deep_perft_test(std::string_view suite) {
+    struct Reference {
+        std::string_view suite;
+        std::string_view fen;
+        unsigned depth;
+        std::uint64_t nodes;
+    };
+    constexpr std::array<Reference, 4> references{{
+        {"perft_deep_start", initial_fen, 6, 119'060'324},
+        {"perft_deep_kiwipete", perft_references[1].fen, 5, 193'690'690},
+        {"perft_deep_endgame", perft_references[2].fen, 6, 11'030'083},
+        {"perft_deep_promotion", perft_references[3].fen, 5, 15'833'292},
+    }};
+    const auto reference = std::find_if(references.begin(), references.end(), [&](const auto& entry) {
+        return entry.suite == suite;
+    });
+    if (reference == references.end()) {
+        throw std::invalid_argument("unknown deep Perft reference");
+    }
+
+    check_perft(Position::from_fen(reference->fen), reference->depth, reference->nodes);
 }
 
 void verify_one_ply_undo(Position position) {
@@ -330,13 +357,15 @@ int main(int argc, char** argv) {
         const auto suite = argc == 2 ? std::string_view(argv[1]) : "";
         if (suite == "perft") {
             perft_suite();
+        } else if (suite.starts_with("perft_deep_")) {
+            deep_perft_test(suite);
         } else if (suite == "rules") {
             fen_and_moves();
             game_rules();
         } else if (suite == "notation") {
             notation_suite();
         } else {
-            throw std::invalid_argument("expected perft, rules or notation");
+            throw std::invalid_argument("expected perft, perft_deep_<position>, rules or notation");
         }
         return 0;
     } catch (const std::exception& error) {
