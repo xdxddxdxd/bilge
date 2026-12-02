@@ -56,7 +56,7 @@ Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0
 
 ## Dört hafif taşlı konumlar
 
-Önceki sürümün belirsiz bıraktığı `5nnk/8/8/8/8/8/8/KNN5 w - - 0 1` örneği iki hamle sırasında da varsayılan bütçede `ongoing` döndürüyor. Testler aynı konumun 149 yarım hamleye gelmiş hâlinde `dead_position` sonucunu, ayrıca çıplak şaha karşı dört atı ve iki tarafın da fil ile ata sahip olduğu bir örneği doğruluyor. GCC 15.2 ve Clang 20.1.2 ile beş testin tamamı geçti. Bu sürümün Kaggle doğrulaması bekleniyor.
+Önceki sürümün belirsiz bıraktığı `5nnk/8/8/8/8/8/8/KNN5 w - - 0 1` örneği iki hamle sırasında da varsayılan bütçede `ongoing` döndürüyor. Testler aynı konumun 149 yarım hamleye gelmiş hâlinde `dead_position` sonucunu, ayrıca çıplak şaha karşı dört atı ve iki tarafın da fil ile ata sahip olduğu bir örneği doğruluyor. GCC 15.2 ve Clang 20.1.2 ile beş testin tamamı geçti. Dört hafif taş örneklerini içeren `10af86a` sürümü Kaggle taslak oturumunda derlendi. `quick` etiketli beş test 2,08 saniyede geçti ve `chess_cli perft 4` beklenen 197.281 düğümü sıfır çıkış koduyla verdi.
 
 ## Açık kabul maddeleri
 
