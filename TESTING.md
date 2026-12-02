@@ -187,7 +187,7 @@ Kaggle, `1998d6c` sürümünü GCC 13.3.0 ile derledi. Beş hızlı test 3,22 sa
 
 Duvarın iki yanında da fil hareket edebildiği 12 örnekte, iki şahın ve iki filin ulaşabileceği yasal konumlar taranır. Beklenen sonuç ölü konumdur. Dört canlı karşı örnekte bloke piyonlar taş alarak kilidi açar ve yasal mat dizisi yeniden oynatılır. Paket bu 16 ek örnekle 104 konuma ulaştı. Yerel sınıflandırmada 12 duvar ölü konum olarak doğrulandı ve dört canlı örnekte yasal bir mat yolu bulundu.
 
-Son paylaşılan toplu Kaggle çıktısı 11 hedefin geçtiğini ve 44,60 saniyede tamamlandığını gösterdi. Bu koşuda 242 at örneği ile önceki 88 konumluk paket çalıştı. 104 konumluk paketin iki filli duvar satırı, yeni kaynak sürümü ve yeni kapsam bu çıktıyla doğrulanmadı.
+Bir önceki toplu Kaggle çıktısı 11 hedefin geçtiğini ve 44,60 saniyede tamamlandığını gösterdi. Bu koşuda 242 at örneği ile önceki 88 konumluk paket çalıştı. 104 konumluk paketin iki filli duvar satırı, yeni kaynak sürümü ve yeni kapsam bu çıktıyla doğrulanmadı.
 
 Kaggle'da kaynak çekme hücresi oturumda bir kez çalıştıktan sonra aşağıdaki tek hücre güncel `main` sürümünü çeker ve bütün Aşama 1 testlerini başlatır. Derleme klasörü Git commit'ine bağlıdır. Çıktı `/kaggle/working/phase1-<commit>.log` dosyasına da yazılır.
 
@@ -203,7 +203,11 @@ subprocess.run([sys.executable, str(SOURCE / "kaggle" / "run_phase1.py")], check
 
 Başarı için 11 CTest hedefinin tamamı `Passed` olmalı. Program 242 at örneğini ve 104 ölü konum örneğinin alt gruplarını sayı ve belirsiz sonuç bakımından kontrol eder. `Skipped` ve eksik kapsam, hücrenin hata vermesine yol açar.
 
+## Aşama 1 toplu Kaggle doğrulaması
+
+Kaynak sürümü `b660198` ile GCC 13.3.0 üzerinde beş hızlı test ve altı derin test dahil 11 CTest hedefinin tamamı 46,94 saniyede geçti. Dört derin Perft doğrulaması geçti. At taramasında 242 konum, ölü konum taramasında 104 konum beklenen sonucu verdi. Yeni iki filli duvar grubunun 12 örneği de çözüldü. İki taramada belirsiz sonuç kalmadı. `run_phase1.py` doğrulaması sıfır çıkış koduyla tamamlandı.
+
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Toplu at taraması ve 88 örneklik paket Kaggle'da geçti. Güncel 104 örnek ve 11 hedefin birlikte çalıştırılması Kaggle doğrulamasını bekliyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- 11 hedeflik Kaggle koşusu geçti. Genel ölü konum doğrulaması açık. Motor, bütçe içinde sonucu kesinleştiremediği konumlarda `undetermined` döndürebilir. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
