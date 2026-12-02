@@ -53,6 +53,8 @@ Rapor, kontrol edilen konum, hamle ve hamle sonrası durum sayılarını verir. 
 
 Yerel CPU ön doğrulamasında derinlik 3 ve 12 sentetik oyunla 7.576 konumdaki 307.975 hamle karşılaştırıldı. 30.204 hamle sonrası FEN ve geri alma kontrolü geçti. Yasal bir hamleyi aynı sayıda hamle bırakan yasa dışı bir hamleyle değiştiren denemede eksik ve fazla hamle ayrı ayrı bildirildi. [python-chess belge sayfası](https://python-chess.readthedocs.io/en/stable/core.html)
 
+Kaggle'da `5982bee` sürümü, GCC 13.3.0 ve `python-chess 1.11.2` ile karşılaştırıldı. Derinlik 4 taramasında altı referans konumundan 277.955 konum ziyareti yapıldı. 18 özel kural örneği ve 64 sentetik oyundan 9.398 konum ziyaretiyle toplam 287.371 konum kontrol edildi. 11.284.723 hamlede eksik, fazla veya yinelenen hamle bulunmadı. 260.416 hamle sonrası FEN ve geri alma kontrolü eşleşti. Zorunlu özel kural kapsamı iki renk için sağlandı. Karşılaştırma 72,60 saniyede `passed` ve çıkış kodu 0 ile tamamlandı.
+
 ### Toplu at konumu taraması
 
 Her renk için 0 ile 10 at arasındaki 121 taş sayısı eşleşmesi, her iki hamle sırasıyla toplam 242 örnek üretir. Ölü konum örnekleri çıplak şahlar ile tek atlı konumlardır. Diğer örneklerde 12 veya 13 yarım hamlelik yasal bir devamın gerçekten mat olduğu yeniden oynatılarak doğrulanır. Daha önce belirsiz kalan altı atlı konum da ayrı bir gözlem satırında gösterilir.
