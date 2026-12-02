@@ -235,11 +235,23 @@ void game_rules() {
         "5b1k/8/8/8/8/8/8/KN6 b - - 0 1",
         "6nk/8/8/8/8/8/8/KB6 w - - 0 1",
         "7k/8/8/8/8/8/8/KNN5 w - - 0 1",
-        "7k/8/8/8/8/8/8/KBN5 w - - 0 1"
+        "7k/8/8/8/8/8/8/KBN5 w - - 0 1",
+        "5b1k/8/8/8/8/8/8/KBN5 w - - 0 1",
+        "5b1k/8/8/8/8/8/8/KBN5 b - - 0 1",
+        "6nk/8/8/8/8/8/8/KBN5 w - - 0 1",
+        "7k/8/8/8/8/8/8/KBBB4 w - - 0 1",
+        "7k/8/8/8/8/8/8/KNNN4 w - - 0 1"
     };
     for (const auto fen : other_minor_endings) {
         require(Game(Position::from_fen(fen)).status().termination == Termination::ongoing, fen);
     }
+
+    const Game three_minor_deadline(Position::from_fen("5b1k/8/8/8/8/8/8/KBN5 w - - 149 76"));
+    require(three_minor_deadline.status().termination == Termination::dead_position,
+        "a three-minor witness cannot extend past an automatic draw");
+    const Game same_color_bishops(Position::from_fen("7k/8/8/1B6/8/1B6/8/KB6 w - - 0 1"));
+    require(same_color_bishops.status().termination == Termination::dead_position,
+        "three bishops restricted to the same square color are dead");
 
     constexpr std::array<std::string_view, 27> mating_witness{
         "a1a2", "g8f6", "a2a3", "f6d7", "a3a4", "h8g8", "a4a5", "g8f8", "b1c3",
