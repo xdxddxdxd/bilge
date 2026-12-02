@@ -18,8 +18,13 @@ ctest --test-dir build --output-on-failure
 
 Örnek JSON kaydı ayrıştırıldı ve gzip gidiş-dönüşü ile SHA-256 özeti kontrol edildi. Kaggle not defterinin üç kod hücresi sözdizimi kontrolünden geçti.
 
+## Kaggle doğrulaması
+
+Paylaşılan Kaggle taslak oturumu çıktısı, özel GitHub deposundan kaynak sürümü `03926ee`'nin çekildiğini ve Linux üzerinde GCC 13.3.0 ile CMake Release derlemesinin tamamlandığını gösterdi. CTest beş testin tamamını geçti. Toplam CTest süresi 1,45 saniyeydi. `chess_cli perft 4` başlangıç konumu için beklenen 197.281 düğümü verdi ve çıkış kodu 0 oldu.
+
+Hesaba özgü Kaggle kaynak kotaları paylaşılan çıktıda yer almıyor.
+
 ## Açık kabul maddeleri
 
 - Ölü konum denetimi bütçeye bağlıdır. Örneğin `chess_cli status --fen "6nk/8/8/8/8/8/8/KN6 w - - 0 1"` varsayılan bütçede `undetermined` ve çıkış kodu 2 verdi. Genel konum doğrulaması bu nedenle açık. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
-- Gerçek Kaggle CPU oturumu ve özel depodan Secret ile çekme bu doğrulamada çalıştırılmadı. Kaggle kaynaklarının hesap ve oturum bazında doğrulanması bekliyor.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
