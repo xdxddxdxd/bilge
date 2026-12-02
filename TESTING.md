@@ -254,3 +254,7 @@ Paylaşılan `phase2-93f8b4a6ebf6.log` çıktısında kaynak commit'i `93f8b4a6e
 - Siyahın hamle sırasında olduğu konumda sıfır puanlı ve özel değerlendirmeli karşılaştırmaların her birinde Minimax 54, Alpha-Beta 45 düğüm ziyaret etti.
 
 Dört karşılaştırmada Alpha-Beta ve Minimax skorları eşleşti. Alpha-Beta tekrarlanan aramalarda aynı eylemi, skoru ve düğüm sayısını verdi.
+
+## Aşama 3 model doğrulaması
+
+PC'de beş hızlı kural testine ek olarak `./build/chess_model_tests --smoke` aynı tohumla başlatmayı, normalize WDL çıktısını ve checkpoint gidiş-dönüşünü kontrol eder. Kaggle'da `RUN_MODEL_TESTS = True` tam paketi çalıştırır. Paket ham tahta ve durum girdilerini, büyük logit değerlerinde `softmax` hesabını, sayısal türev ile SGD gradyanını, bozuk checkpoint'leri, kayıtlı adımdan devamı ve Alpha-Beta entegrasyonunu doğrular. Başarılı koşu, tohum `1` ile başlangıç checkpoint'ini oluşturur ve tahminini rapora yazar.

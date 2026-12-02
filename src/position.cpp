@@ -249,6 +249,11 @@ Position Position::from_fen(std::string_view fen) {
     return position;
 }
 
+bool Position::has_castling_right(Color color, bool king_side) const {
+    const auto offset = index(color) * 2 + (king_side ? 0U : 1U);
+    return (rights_ & rights_bits[offset]) != 0;
+}
+
 std::string Position::fen() const {
     std::string result;
     for (int rank = 7; rank >= 0; --rank) {

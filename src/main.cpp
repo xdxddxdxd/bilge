@@ -1,10 +1,15 @@
+#include "chess/model.hpp"
 #include "chess/notation.hpp"
 #include "chess/search.hpp"
 
 #include <charconv>
+#include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <limits>
+#include <random>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -35,6 +40,7 @@ struct Options {
     std::size_t dead_budget = default_dead_budget;
     std::vector<Move> moves;
     std::optional<Move> intended;
+    std::optional<std::string_view> model;
 };
 
 Options parse_options(int argc, char** argv, int first, std::string_view command) {
@@ -54,6 +60,8 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             options.dead_budget = read_number<std::size_t>(value(), "dead-position budget");
         } else if (arg == "--intended" && command == "status") {
             options.intended = read_move(value());
+        } else if (arg == "--model" && command == "search") {
+            options.model = value();
         } else if (arg == "--moves" && (command == "status" || command == "search")) {
             const auto previous = options.moves.size();
             while (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
@@ -112,6 +120,80 @@ int show_status(Position position, const Options& options) {
     return status.termination == Termination::undetermined || uncertain_history ? 2 : 0;
 }
 
+WdlModel read_model(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        throw std::invalid_argument("cannot open model checkpoint");
+    }
+    return WdlModel::load(input);
+}
+
+class CheckpointStaging {
+public:
+    explicit CheckpointStaging(const std::filesystem::path& target) {
+        std::random_device random;
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            directory_ = target;
+            directory_ += ".tmp-" + std::to_string(random());
+            file_ = directory_ / "checkpoint";
+            if (std::filesystem::create_directory(directory_)) {
+                return;
+            }
+        }
+        throw std::runtime_error("could not create a model checkpoint staging directory");
+    }
+
+    CheckpointStaging(const CheckpointStaging&) = delete;
+    CheckpointStaging& operator=(const CheckpointStaging&) = delete;
+
+    ~CheckpointStaging() {
+        std::error_code ignored;
+        std::filesystem::remove(file_, ignored);
+        std::filesystem::remove(directory_, ignored);
+    }
+
+    [[nodiscard]] const std::filesystem::path& file() const { return file_; }
+
+private:
+    std::filesystem::path directory_;
+    std::filesystem::path file_;
+};
+
+void initialize_model(std::uint64_t seed, const std::filesystem::path& target) {
+    const auto model = WdlModel::initialize(seed);
+    const CheckpointStaging staging(target);
+    const auto staged_file = staging.file();
+    std::ofstream output(staged_file, std::ios::binary);
+    model.save(output);
+    output.close();
+    if (!output) {
+        throw std::runtime_error("could not close model checkpoint");
+    }
+    // Publish the complete file only if the destination does not exist.
+    std::filesystem::create_hard_link(staged_file, target);
+    std::cout << "seed=" << model.seed() << "\ntraining_steps=" << model.training_steps() << '\n';
+}
+
+int model_command(int argc, char** argv) {
+    if (argc >= 4 && std::string_view(argv[2]) == "predict") {
+        const auto options = parse_options(argc, argv, 4, "model");
+        const auto position = Position::from_fen(options.fen);
+        const auto model = read_model(argv[3]);
+        const auto prediction = model.predict(position);
+        std::cout << std::setprecision(std::numeric_limits<double>::max_digits10)
+                  << "perspective=" << (position.turn() == Color::white ? "white" : "black") << '\n'
+                  << "win=" << prediction.win << '\n'
+                  << "draw=" << prediction.draw << '\n'
+                  << "loss=" << prediction.loss << '\n';
+        return 0;
+    }
+    if (argc == 5 && std::string_view(argv[2]) == "init") {
+        initialize_model(read_number<std::uint64_t>(argv[3], "model seed"), argv[4]);
+        return 0;
+    }
+    throw std::invalid_argument("use model init SEED FILE or model predict FILE [--fen FEN]");
+}
+
 int show_search(Position position, const Options& options) {
     Game game(position);
     for (const auto move : options.moves) {
@@ -125,7 +207,13 @@ int show_search(Position position, const Options& options) {
         }
     }
 
-    const auto result = search(game, {}, options.dead_budget);
+    std::optional<WdlModel> model;
+    Evaluator evaluate;
+    if (options.model) {
+        model = read_model(*options.model);
+        evaluate = [&model](const Position& leaf) { return model->search_score(leaf); };
+    }
+    const auto result = search(game, evaluate, options.dead_budget);
     std::cout << "depth=" << search_depth << '\n';
     std::cout << "nodes=" << result.nodes << '\n';
     if (!result.score) {
@@ -188,7 +276,9 @@ void usage() {
         << "chess_cli legal [--fen FEN]\n"
         << "chess_cli fen [--fen FEN]\n"
         << "chess_cli status [--fen FEN] [--moves MOVE ...] [--intended MOVE] [--dead-budget N]\n"
-        << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N]\n"
+        << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--model FILE]\n"
+        << "chess_cli model init SEED FILE\n"
+        << "chess_cli model predict FILE [--fen FEN]\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
 }
 
@@ -201,6 +291,9 @@ int main(int argc, char** argv) {
             return 0;
         }
         const std::string_view command = argv[1];
+        if (command == "model") {
+            return model_command(argc, argv);
+        }
         if (command == "pgn") {
             if (argc < 4) {
                 throw std::invalid_argument("PGN action and file are required");

@@ -59,6 +59,7 @@ public:
 
     [[nodiscard]] Color turn() const { return turn_; }
     [[nodiscard]] Piece piece_at(Square square) const { return board_.at(square); }
+    [[nodiscard]] bool has_castling_right(Color color, bool king_side) const;
     [[nodiscard]] Square en_passant() const { return en_passant_; }
     [[nodiscard]] std::uint64_t halfmove_clock() const { return halfmove_; }
     [[nodiscard]] std::uint64_t fullmove_number() const { return fullmove_; }

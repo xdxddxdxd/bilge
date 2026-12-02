@@ -1,0 +1,66 @@
+#pragma once
+
+#include "chess/position.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <iosfwd>
+#include <vector>
+
+namespace chess {
+
+enum class Outcome { win, draw, loss };
+
+// Probabilities are from the side-to-move perspective.
+struct Wdl {
+    double win;
+    double draw;
+    double loss;
+    bool operator==(const Wdl&) const = default;
+};
+
+class WdlModel {
+public:
+    [[nodiscard]] static WdlModel initialize(std::uint64_t seed);
+    [[nodiscard]] static WdlModel load(std::istream& input);
+    void save(std::ostream& output) const;
+
+    [[nodiscard]] std::uint64_t seed() const { return seed_; }
+    [[nodiscard]] std::uint64_t training_steps() const { return training_steps_; }
+    [[nodiscard]] Wdl predict(const Position& position) const;
+    [[nodiscard]] int search_score(const Position& position) const;
+
+    // One SGD update with cross-entropy and a side-to-move outcome label.
+    // Returns the loss before the update. A failed update leaves the model intact.
+    double train_sample(const Position& position, Outcome target, double learning_rate);
+
+private:
+    static constexpr std::size_t input_size = 64 * 12 + 1 + 4 + 64 + 1;
+    static constexpr std::size_t hidden_size = 16;
+    static constexpr std::size_t output_size = 3;
+    static constexpr std::size_t output_start = hidden_size * (input_size + 1);
+    static constexpr std::size_t parameter_count = output_start + output_size * (hidden_size + 1);
+
+    using Input = std::array<double, input_size>;
+    using Hidden = std::array<double, hidden_size>;
+    using Output = std::array<double, output_size>;
+
+    struct ForwardPass {
+        Hidden hidden;
+        Output logits;
+        Output probabilities;
+        double max_logit;
+        double exp_sum;
+    };
+
+    explicit WdlModel(std::uint64_t seed);
+    [[nodiscard]] static Input encode(const Position& position);
+    [[nodiscard]] ForwardPass forward(const Input& input) const;
+
+    std::uint64_t seed_;
+    std::uint64_t training_steps_ = 0;
+    std::vector<double> parameters_;
+};
+
+} // namespace chess

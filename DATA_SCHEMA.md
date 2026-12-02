@@ -54,6 +54,8 @@ Aşağıdaki ana alanlar zorunludur. `evaluation` ve arama telemetrisi her hamle
 - **Model manifesti** model ve üst model kimliği, mimari sürümü, kod ve eğitim manifesti, ağırlık biçimi ve özeti, değerlendirme manifestleri ve tarihli terfi kararlarına bağlanır. Checkpoint modeli, optimizeri, eğitim adımını, rastgeleliği, iş sayacını, bekleyen işleri ve veri seçimini geri yüklemeye yeter.
 - **Türetilmiş dosyalar** kendi şemalarını, üretici kodunu ve kaynak manifest özetlerini taşır. İnsan incelemesi için PGN, eğitim için daha verimli bir biçim seçilebilir.
 
+İlk model checkpoint'i `.bwdl` biçimindedir. `BILGEWDL` imzasını izleyen `1` sürüm baytından sonra little-endian `uint64` tohum ve SGD adım sayacı gelir. Ardından 13.475 adet little-endian IEEE 754 `binary64` parametre bulunur. Gizli katman önce, çıktı katmanı sonra yazılır. Her nöronun ağırlıklarını bias değeri izler. Bu sürümde SGD güncellemesi rastgelelik veya ek optimizer durumu kullanmaz. Kaggle raporu başlangıç modelinin SHA-256 özetini kaydeder.
+
 ## GitHub aktarımı ve kurtarma
 
 1. Yerel dosyayı son dosyayla aynı dizinde geçici adla yaz, diske aktar, özeti doğrula ve atomik yeniden adlandırmayla tamamla.

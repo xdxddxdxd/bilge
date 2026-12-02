@@ -1,0 +1,204 @@
+#include "chess/model.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <istream>
+#include <limits>
+#include <numeric>
+#include <ostream>
+#include <random>
+#include <stdexcept>
+#include <string_view>
+
+namespace chess {
+namespace {
+
+constexpr std::string_view checkpoint_header = "BILGEWDL\x01";
+static_assert(sizeof(double) == sizeof(std::uint64_t) && std::numeric_limits<double>::is_iec559);
+
+void write_word(std::ostream& output, std::uint64_t value) {
+    std::array<unsigned char, 8> bytes{};
+    for (auto& byte : bytes) {
+        byte = static_cast<unsigned char>(value);
+        value >>= 8;
+    }
+    output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+std::uint64_t read_word(std::istream& input) {
+    std::array<unsigned char, 8> bytes{};
+    if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
+        throw std::runtime_error("truncated model checkpoint");
+    }
+    std::uint64_t value = 0;
+    for (auto byte = bytes.rbegin(); byte != bytes.rend(); ++byte) {
+        value = (value << 8) | *byte;
+    }
+    return value;
+}
+
+} // namespace
+
+WdlModel::WdlModel(std::uint64_t seed) : seed_(seed), parameters_(parameter_count) {}
+
+WdlModel WdlModel::initialize(std::uint64_t seed) {
+    WdlModel model(seed);
+    std::mt19937_64 generator(seed);
+    const auto initialize_layer = [&](std::size_t start, std::size_t inputs, std::size_t neurons) {
+        const auto limit = std::sqrt(6.0 / static_cast<double>(inputs + neurons));
+        for (std::size_t neuron = 0; neuron < neurons; ++neuron) {
+            const auto offset = start + neuron * (inputs + 1);
+            for (std::size_t i = 0; i < inputs; ++i) {
+                const auto unit = static_cast<double>(generator() >> 11) * 0x1p-53;
+                model.parameters_[offset + i] = (2.0 * unit - 1.0) * limit;
+            }
+        }
+    };
+    initialize_layer(0, input_size, hidden_size);
+    initialize_layer(output_start, hidden_size, output_size);
+    return model;
+}
+
+WdlModel::Input WdlModel::encode(const Position& position) {
+    Input input{};
+    for (Square square = 0; square < no_square; ++square) {
+        const auto piece = position.piece_at(square);
+        if (piece.type != PieceType::none) {
+            const auto plane = 6 * static_cast<std::size_t>(piece.color) +
+                static_cast<std::size_t>(piece.type) - 1;
+            input[plane * 64 + square] = 1.0;
+        }
+    }
+
+    constexpr std::size_t state = 64 * 12;
+    input[state] = position.turn() == Color::white ? 1.0 : 0.0;
+    input[state + 1] = position.has_castling_right(Color::white, true) ? 1.0 : 0.0;
+    input[state + 2] = position.has_castling_right(Color::white, false) ? 1.0 : 0.0;
+    input[state + 3] = position.has_castling_right(Color::black, true) ? 1.0 : 0.0;
+    input[state + 4] = position.has_castling_right(Color::black, false) ? 1.0 : 0.0;
+    if (position.en_passant() != no_square) {
+        input[state + 5 + position.en_passant()] = 1.0;
+    }
+    input.back() = static_cast<double>(std::min(position.halfmove_clock(), std::uint64_t{150})) / 150.0;
+    return input;
+}
+
+WdlModel::ForwardPass WdlModel::forward(const Input& input) const {
+    ForwardPass pass{};
+    for (std::size_t neuron = 0; neuron < hidden_size; ++neuron) {
+        const auto offset = neuron * (input_size + 1);
+        const auto sum = std::inner_product(input.begin(), input.end(), parameters_.data() + offset,
+            parameters_[offset + input_size]);
+        if (!std::isfinite(sum)) {
+            throw std::runtime_error("non-finite model activation");
+        }
+        pass.hidden[neuron] = std::tanh(sum);
+    }
+    for (std::size_t outcome = 0; outcome < output_size; ++outcome) {
+        const auto offset = output_start + outcome * (hidden_size + 1);
+        pass.logits[outcome] = std::inner_product(pass.hidden.begin(), pass.hidden.end(),
+            parameters_.data() + offset, parameters_[offset + hidden_size]);
+        if (!std::isfinite(pass.logits[outcome])) {
+            throw std::runtime_error("non-finite model logit");
+        }
+    }
+    pass.max_logit = *std::ranges::max_element(pass.logits);
+    for (std::size_t outcome = 0; outcome < output_size; ++outcome) {
+        const auto probability = std::exp(pass.logits[outcome] - pass.max_logit);
+        pass.probabilities[outcome] = probability;
+        pass.exp_sum += probability;
+    }
+    for (auto& probability : pass.probabilities) {
+        probability /= pass.exp_sum;
+    }
+    return pass;
+}
+
+Wdl WdlModel::predict(const Position& position) const {
+    const auto probabilities = forward(encode(position)).probabilities;
+    return {probabilities[0], probabilities[1], probabilities[2]};
+}
+
+int WdlModel::search_score(const Position& position) const {
+    const auto wdl = predict(position);
+    return static_cast<int>(std::lround(1000.0 * (wdl.win - wdl.loss)));
+}
+
+double WdlModel::train_sample(const Position& position, Outcome target, double learning_rate) {
+    const auto target_index = static_cast<std::size_t>(target);
+    if (target_index >= output_size || !std::isfinite(learning_rate) || learning_rate <= 0.0) {
+        throw std::invalid_argument("training requires a valid outcome and a positive finite learning rate");
+    }
+    if (training_steps_ == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error("model training step limit exceeded");
+    }
+
+    const auto input = encode(position);
+    const auto pass = forward(input);
+    auto output_gradient = pass.probabilities;
+    output_gradient[target_index] -= 1.0;
+    Hidden hidden_gradient{};
+    auto updated = parameters_;
+    for (std::size_t outcome = 0; outcome < output_size; ++outcome) {
+        const auto offset = output_start + outcome * (hidden_size + 1);
+        for (std::size_t neuron = 0; neuron < hidden_size; ++neuron) {
+            hidden_gradient[neuron] += parameters_[offset + neuron] * output_gradient[outcome];
+            updated[offset + neuron] -= learning_rate * (output_gradient[outcome] * pass.hidden[neuron]);
+        }
+        updated[offset + hidden_size] -= learning_rate * output_gradient[outcome];
+    }
+    for (std::size_t neuron = 0; neuron < hidden_size; ++neuron) {
+        const auto offset = neuron * (input_size + 1);
+        const auto derivative = 1.0 - pass.hidden[neuron] * pass.hidden[neuron];
+        const auto gradient = hidden_gradient[neuron] * derivative;
+        for (std::size_t i = 0; i < input_size; ++i) {
+            updated[offset + i] -= learning_rate * (gradient * input[i]);
+        }
+        updated[offset + input_size] -= learning_rate * gradient;
+    }
+
+    const auto loss = (pass.max_logit - pass.logits[target_index]) + std::log(pass.exp_sum);
+    if (!std::isfinite(loss) || !std::ranges::all_of(updated, [](double value) { return std::isfinite(value); })) {
+        throw std::runtime_error("non-finite model update");
+    }
+    parameters_.swap(updated);
+    ++training_steps_;
+    return loss;
+}
+
+void WdlModel::save(std::ostream& output) const {
+    output.write(checkpoint_header.data(), static_cast<std::streamsize>(checkpoint_header.size()));
+    write_word(output, seed_);
+    write_word(output, training_steps_);
+    for (const auto parameter : parameters_) {
+        write_word(output, std::bit_cast<std::uint64_t>(parameter));
+    }
+    if (!output) {
+        throw std::runtime_error("could not write model checkpoint");
+    }
+}
+
+WdlModel WdlModel::load(std::istream& input) {
+    std::array<char, checkpoint_header.size()> header{};
+    input.read(header.data(), static_cast<std::streamsize>(header.size()));
+    if (std::string_view(header.data(), header.size()) != checkpoint_header) {
+        throw std::runtime_error("unsupported model checkpoint header or version");
+    }
+
+    WdlModel model(read_word(input));
+    model.training_steps_ = read_word(input);
+    for (auto& parameter : model.parameters_) {
+        parameter = std::bit_cast<double>(read_word(input));
+        if (!std::isfinite(parameter)) {
+            throw std::runtime_error("non-finite model checkpoint parameter");
+        }
+    }
+    if (input.peek() != std::char_traits<char>::eof() || input.bad()) {
+        throw std::runtime_error("unexpected data after model checkpoint");
+    }
+    return model;
+}
+
+} // namespace chess
