@@ -1,8 +1,11 @@
 #include "quiet_mate_fixtures.hpp"
 
+#include "chess/notation.hpp"
+
 #include <array>
 #include <cstdint>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -48,15 +51,20 @@ struct Coverage {
     }
 };
 
-Board mating_board(std::string_view mating_fen, bool swap_colors) {
-    const auto position = Position::from_fen(mating_fen);
+Square transform_square(Square square, bool mirror, bool swap_colors) {
+    const int file = mirror ? 7 - file_of(square) : file_of(square);
+    const int rank = swap_colors ? 7 - rank_of(square) : rank_of(square);
+    return square_at(file, rank);
+}
+
+Board transformed_board(const Position& position, bool mirror, bool swap_colors) {
     Board board{};
     constexpr std::array<std::string_view, 2> symbols{" PNBRQK", " pnbrqk"};
     for (Square square = 0; square < no_square; ++square) {
         const auto piece = position.piece_at(square);
         if (piece.type != PieceType::none) {
             const auto color = swap_colors ? opponent(piece.color) : piece.color;
-            const auto target = swap_colors ? square_at(file_of(square), 7 - rank_of(square)) : square;
+            const auto target = transform_square(square, mirror, swap_colors);
             board[target] = symbols[static_cast<std::size_t>(color)][static_cast<std::size_t>(piece.type)];
         }
     }
@@ -69,8 +77,8 @@ void check_mating_layouts(const auto& layouts, std::uint32_t seed, Coverage& cov
     for (const auto layout : layouts) {
         for (const bool swap_colors : {false, true}) {
             const auto defender = swap_colors ? Color::white : Color::black;
-            const auto steps = make_quiet_witness(mating_board(layout, swap_colors), defender,
-                seed++, witness_length);
+            const auto board = transformed_board(Position::from_fen(layout), false, swap_colors);
+            const auto steps = make_quiet_witness(board, defender, seed++, witness_length);
             for (const auto length : {witness_length - 1, witness_length}) {
                 const auto& position = verify_mate(steps, length);
                 coverage.check(position, Termination::ongoing, classify);
@@ -95,9 +103,8 @@ Board pawn_wall(int shift, bool mirror, int white_file, int black_file) {
     return board;
 }
 
-// The proof explores only the two kings. It checks that every reachable
-// position leaves the pawns fixed and that none ends in mate.
-void verify_closed_wall(const Position& start) {
+// Check that every reachable position leaves the pawns fixed and admits no mate.
+void verify_closed_wall(const Position& start, bool allow_bishop = false) {
     if (!start.has_legal_move()) {
         throw std::runtime_error("Pawn wall starts in a terminal position: " + start.fen());
     }
@@ -111,7 +118,9 @@ void verify_closed_wall(const Position& start) {
             throw std::runtime_error("Pawn wall admits checkmate: " + start.fen());
         }
         for (const auto move : moves) {
-            if (position.piece_at(move.from).type != PieceType::king || position.is_capture(move)) {
+            const auto type = position.piece_at(move.from).type;
+            const bool allowed = type == PieceType::king || (allow_bishop && type == PieceType::bishop);
+            if (!allowed || position.is_capture(move)) {
                 throw std::runtime_error("Pawn wall is not fixed: " + start.fen());
             }
             auto next = position;
@@ -137,6 +146,72 @@ void check_pawn_walls(Coverage& coverage, bool classify, bool smoke) {
                         return;
                     }
                 }
+            }
+        }
+    }
+}
+
+struct PawnMateFixture {
+    std::string_view start;
+    std::string_view moves;
+};
+
+void check_pawn_breaks(Coverage& coverage, bool classify, bool smoke) {
+    constexpr std::array fixtures{
+        PawnMateFixture{"8/pp6/P1K5/k7/8/7p/7P/8 w - - 0 1",
+            "a6b7 a5a6 b7b8q a6a5 b8b5"},
+        PawnMateFixture{"8/k7/2K5/Pp6/8/7p/7P/8 w - b6 0 2",
+            "a5b6 a7a8 b6b7 a8a7 b7b8q a7a6 b8a8"},
+        PawnMateFixture{"k7/p1K5/P6p/4P3/8/7p/7P/8 w - - 0 1",
+            "e5e6 h6h5 e6e7 h5h4 e7e8r"}
+    };
+
+    for (const auto& fixture : fixtures) {
+        const auto original = Position::from_fen(fixture.start);
+        for (const bool mirror : {false, true}) {
+            for (const bool swap_colors : {false, true}) {
+                const auto side = swap_colors ? opponent(original.turn()) : original.turn();
+                const auto en_passant = original.en_passant() == no_square ? no_square :
+                    transform_square(original.en_passant(), mirror, swap_colors);
+                const auto start = Position::from_fen(
+                    fen(transformed_board(original, mirror, swap_colors), side, en_passant));
+                Game game(start);
+                std::istringstream moves{std::string(fixture.moves)};
+                for (std::string text; moves >> text;) {
+                    const auto parsed = parse_coordinate(text);
+                    if (!parsed) {
+                        throw std::runtime_error("Invalid pawn witness move: " + text);
+                    }
+                    const Move move{transform_square(parsed->from, mirror, swap_colors),
+                        transform_square(parsed->to, mirror, swap_colors), parsed->promotion};
+                    if (!game.replay(move)) {
+                        throw std::runtime_error("Illegal pawn witness move " + coordinate(move) +
+                            " in " + game.position().fen());
+                    }
+                }
+                const auto mate = game.status(0);
+                if (mate.termination != Termination::checkmate || mate.winner != side) {
+                    throw std::runtime_error("Pawn witness did not reach the expected mate: " + start.fen());
+                }
+                coverage.check(start, Termination::ongoing, classify);
+                if (smoke) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+void check_bishop_walls(Coverage& coverage, bool classify, bool smoke) {
+    for (const bool mirror : {false, true}) {
+        auto board = pawn_wall(0, mirror, 4, 4);
+        board[square_at(mirror ? 7 : 0, 1)] = 'B';
+        for (const auto turn : {Color::white, Color::black}) {
+            const auto position = Position::from_fen(fen(board, turn));
+            verify_closed_wall(position, true);
+            coverage.check(position, Termination::dead_position, classify);
+            if (smoke) {
+                return;
             }
         }
     }
@@ -178,7 +253,15 @@ int main(int argc, char** argv) {
         Coverage pawn_coverage;
         check_mating_layouts(live_pawns, 0x6952'ef82U, pawn_coverage, classify, smoke);
         pawn_coverage.report("Mating positions with blocked pawns", classify);
-        return minor_coverage.undetermined + wall_coverage.undetermined + pawn_coverage.undetermined == 0 ? 0 : 2;
+        Coverage break_coverage;
+        check_pawn_breaks(break_coverage, classify, smoke);
+        break_coverage.report("Mates after pawn moves and promotions", classify);
+        Coverage bishop_wall_coverage;
+        check_bishop_walls(bishop_wall_coverage, classify, smoke);
+        bishop_wall_coverage.report("Dead pawn walls with a bishop", classify);
+        const auto undetermined = minor_coverage.undetermined + wall_coverage.undetermined +
+            pawn_coverage.undetermined + break_coverage.undetermined + bishop_wall_coverage.undetermined;
+        return undetermined == 0 ? 0 : 2;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

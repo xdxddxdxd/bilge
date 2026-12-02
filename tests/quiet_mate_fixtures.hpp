@@ -18,7 +18,7 @@ namespace test_fixtures {
 using namespace chess;
 using Board = std::array<char, no_square>;
 
-inline std::string fen(const Board& board, Color turn) {
+inline std::string fen(const Board& board, Color turn, Square en_passant = no_square) {
     std::string result;
     for (int rank = 7; rank >= 0; --rank) {
         int empty = 0;
@@ -41,7 +41,9 @@ inline std::string fen(const Board& board, Color turn) {
             result += '/';
         }
     }
-    return result + (turn == Color::white ? " w - - 0 1" : " b - - 0 1");
+    result += turn == Color::white ? " w - " : " b - ";
+    result += en_passant == no_square ? "-" : square_name(en_passant);
+    return result + " 0 1";
 }
 
 struct Predecessor {

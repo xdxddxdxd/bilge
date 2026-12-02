@@ -60,7 +60,8 @@ void remove_occurrence(Repetitions& repetitions, const std::string& key) {
 
 // A shallow witness is cheap for common positions. Exhausting this depth says
 // nothing about whether a longer mating sequence exists.
-bool shallow_mate(Position& position, Repetitions& repetitions, unsigned depth, std::size_t& budget) {
+bool shallow_mate(Position& position, Repetitions& repetitions, unsigned depth, std::size_t& budget,
+    bool pawn_first = false) {
     if (budget == 0) {
         return false;
     }
@@ -79,6 +80,9 @@ bool shallow_mate(Position& position, Repetitions& repetitions, unsigned depth, 
         return checked;
     }
     for (const auto move : moves) {
+        if (pawn_first && position.piece_at(move.from).type != PieceType::pawn) {
+            continue;
+        }
         const auto undo = position.make_generated_move(move);
         bool found = false;
         if (depth == 1) {
@@ -144,6 +148,12 @@ std::size_t king_slot(Color color) {
     return color == Color::white ? 0U : 1U;
 }
 
+bool opposed_pawn_ahead(const Position& position, Square square, Color color) {
+    const int forward = color == Color::white ? 1 : -1;
+    const auto ahead = square_at(file_of(square), rank_of(square) + forward);
+    return position.piece_at(ahead) == Piece{PieceType::pawn, opponent(color)};
+}
+
 std::optional<MinorSetup> sparse_minor_setup(const Position& position) {
     MinorSetup setup;
     for (Square square = 0; square < no_square; ++square) {
@@ -152,9 +162,7 @@ std::optional<MinorSetup> sparse_minor_setup(const Position& position) {
             continue;
         }
         if (piece.type == PieceType::pawn) {
-            const int forward = piece.color == Color::white ? 1 : -1;
-            const auto blocker = position.piece_at(square_at(file_of(square), rank_of(square) + forward));
-            if (blocker != Piece{PieceType::pawn, opponent(piece.color)}) {
+            if (!opposed_pawn_ahead(position, square, piece.color)) {
                 return std::nullopt;
             }
             continue;
@@ -774,9 +782,38 @@ MateReachability explore(Position position, Repetitions repetitions, std::size_t
     return MateReachability::impossible;
 }
 
+struct PawnStructure {
+    bool pawns_present = false;
+    bool pushes_blocked = true;
+    bool kings_and_pawns_only = true;
+};
+
+PawnStructure inspect_pawns(const Position& position) {
+    PawnStructure structure;
+    for (Square square = 0; square < no_square; ++square) {
+        const auto piece = position.piece_at(square);
+        switch (piece.type) {
+        case PieceType::none:
+        case PieceType::king:
+            break;
+        case PieceType::pawn:
+            structure.pawns_present = true;
+            structure.pushes_blocked = structure.pushes_blocked &&
+                opposed_pawn_ahead(position, square, piece.color);
+            break;
+        default:
+            structure.kings_and_pawns_only = false;
+            break;
+        }
+    }
+    return structure;
+}
+
 MateReachability classify(Position position, const Repetitions& repetitions, std::size_t budget) {
-    // The first pass handles small closed graphs, including locked pawn walls.
-    const auto proof_budget = budget / 8;
+    const auto pawns = inspect_pawns(position);
+    // A locked pawn structure can leave a larger closed graph when a minor
+    // piece can still move. Let the relaxed proof use more of the same budget.
+    const auto proof_budget = pawns.pawns_present && pawns.pushes_blocked ? budget / 4 : budget / 8;
     if (explore(position, repetitions, proof_budget, true) == MateReachability::impossible) {
         return MateReachability::impossible;
     }
@@ -786,6 +823,16 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     auto counts = repetitions;
     if (shallow_mate(position, counts, 4, witness_budget)) {
         return MateReachability::possible;
+    }
+    if (pawns.pawns_present && pawns.kings_and_pawns_only) {
+        // A pawn move can break a lock or promote, enabling a mate that the
+        // short unrestricted pass cannot reach.
+        const auto grant = std::min(witness_budget, std::size_t{16'384});
+        auto pawn_budget = grant;
+        if (shallow_mate(position, counts, 5, pawn_budget, true)) {
+            return MateReachability::possible;
+        }
+        witness_budget -= grant - pawn_budget;
     }
     const auto remaining = reserved_for_exact + witness_budget;
     auto minor_budget = std::min(remaining / 4, std::size_t{8'192});

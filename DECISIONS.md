@@ -24,4 +24,6 @@ Bütün piyonların önünde rakip piyon bulunduğunda az hafif taşlı arama, p
 
 Çok sayıda at ve fil içeren piyonsuz konumlarda aday düzenler bir hafif taş çiftiyle oluşturulur. Filler kare rengine göre gruplanır. Arama bütçesi birkaç köşe matı adayı arasında paylaşılır. Her adayın denendiği tahtada bütün taşlar yer alır.
 
+Bütün piyonların önü rakip piyonla kapalıysa gevşetilmiş konum grafiği aynı toplam bütçeden daha büyük pay kullanır. Bu seçim, hareket edebilen taş bulunan kapalı grafikleri tüketmek için yapılır. Şahlar ve piyonlarla sınırlı tahta için kısa mat aramasına piyon hamlesiyle başlayan beş yarım hamlelik ek bir deneme ayrılır. Taş alma ve terfi hamleleri bu denemede yasal oyun geçmişiyle izlenir.
+
 Arama bütçesi dolduğunda durum `undetermined` olur. PGN'de oynanmış yasal bir mat dizisi kendi geçmişi için doğrudan canlılık kanıtıdır. Çözümlenemeyen oyun sonları ve varyantlar kabul raporunda açık kalır. [FIDE Satranç Kuralları](https://handbook.fide.com/chapter/E012023)

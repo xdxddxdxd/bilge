@@ -173,9 +173,15 @@ k7/8/2K5/1B6/N4p1p/5P1P/8/8 w - - 0 1
 
 </details>
 
-Kural motorunun takip sürümü, bu 12 FEN'in tamamında varsayılan 250.000 bütçeyle `ongoing` döndürdü. Hızlı regresyonlar dokuz hafif taşlı örneği, iki farklı mat eden renkle bloke piyonları ve 149 yarım hamle sınırını kapsıyor. 72 örneğin güncel sürümle toplu sınıflandırması Kaggle doğrulamasına ayrıldı.
+Kural motorunun takip sürümü, bu 12 FEN'in tamamında varsayılan 250.000 bütçeyle `ongoing` döndürdü. Hızlı regresyonlar dokuz hafif taşlı örneği, iki farklı mat eden renkle bloke piyonları ve 149 yarım hamle sınırını kapsıyor. 72 örneklik takip koşusunun tamamlandığı bildirildi. Ayrıntılı çıktı ve sınıflandırma sayıları paylaşılmadı.
+
+## Piyon kilidini açan hamleler ve filli duvarlar
+
+Aynı Kaggle hedefi 16 yeni örnekle toplam 88 konumu kapsıyor. Bunların 12'sinde normal piyon alışı, geçerken alma veya piyon sürüşüyle başlayan yasal mat dizileri yeniden oynatılır. Vezir ve kale terfisi, iki renk ve yatay yansıma kapsanır. Dört yeni kapalı duvar örneğinde fil hareket edebilse de şahların ve filin erişebildiği grafik hiçbir mat veya kilidi açan hamle üretmez.
+
+İlk kısa denemede normal piyon alışlı örnek ile filli duvar örneği belirsiz kaldı. Arama, şah ve piyonlardan oluşan konumlarda piyonla başlayan mat yollarını ek bir adım derinlikte inceliyor. Piyonların önü rakip piyonlarla kapalıysa gevşetilmiş grafiğe aynı toplam bütçeden daha fazla pay ayırıyor. Yeni 16 örneğin tamamı varsayılan 250.000 bütçede yerelde beklenen sonuçla eşleşti. GCC ve Clang ile beş hızlı testin tamamı geçti. Güncel 88 konumun toplu sınıflandırması Kaggle'da aynı hücreyle çalıştırılır.
 
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Toplu at taraması geçti. Karışık oyun sonları ve piyon duvarı paketinin takip sürümü Kaggle doğrulamasını bekliyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Toplu at taraması geçti. Genişletilen 88 örneklik paket Kaggle doğrulamasını bekliyor. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
