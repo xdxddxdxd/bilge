@@ -61,6 +61,8 @@ Aşağıdaki ana alanlar zorunludur. `evaluation` ve arama telemetrisi her hamle
 3. Yalnızca doğrulanmış uzaktaki dosyalar için Git'te arşiv üstverisini kaydet. Oturum bitiminde nihai checkpoint ve raporu da aktar. Aktarım başarısızsa yerel kuyruğu koru ve artan bekleme ile yeniden dene.
 4. Devam ederken en yeni geçerli checkpoint'i seç. Sonraki doğrulanmış parçaları tara, tamamlanmış işleri bir daha başlatma ve kesinti sonrasında yeni deneme kimliği kullan. Eksik veya bozuk parça varsa raporla. Yarım dosyayı veri seti manifestine dahil etme.
 
+İlk aktarım ayarları `flush_every_seconds = 300` ve `target_shard_bytes = 33554432` olacak. Tam kayıt sınırında parça kapatılır. Ayarların hangisine önce ulaşılırsa tamamlanmış kayıtlar aktarım kuyruğuna alınır. GitHub, Release başına 1000 ek ve ek başına 2 GiB'ın altında dosya sınırı bildirir. Bir Release dolmaya yaklaştığında aynı oturum için bir sonraki arşiv etiketi açılır. Büyük ikili dosyalar Git nesnesi olarak eklenmez. [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases), [GitHub depo sınırları](https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits)
+
 Yalnızca doğrulanan uzak kopya kalıcı yedektir. Kaggle tamamen kesilirse doğrulanmamış yerel çalışmanın kaybı mümkündür. Arşiv boyutu ve aktarım hızı ilk kullanımdan itibaren ölçülür. Uygun kapasite aşılırsa alternatif depolama için kullanıcı onayı alınır.
 
 ## Değişiklik ve uyumluluk

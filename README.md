@@ -23,4 +23,4 @@ ctest --test-dir build --output-on-failure
 ./build/chess_cli pgn normalize maclar.pgn
 ```
 
-`perft`, `legal`, `fen` ve `status` komutları `--fen "FEN"` kabul eder. `status`, oynanmış hamleleri `--moves` ardından standart koordinat gösterimiyle alır. `status` ve PGN komutlarında `--dead-budget N` ölü konum arama bütçesini değiştirir. Kesinleştirilemeyen bir durum ayrı bir çıktı ve çıkış kodu üretir. C++ kütüphanesinin herkese açık başlıkları `include/chess` altındadır.
+`perft`, `legal`, `fen` ve `status` komutları `--fen "FEN"` kabul eder. `status`, oynanmış hamleleri `--moves` ardından standart koordinat gösterimiyle alır. `status` ve PGN komutlarında `--dead-budget N` ölü konum arama bütçesini değiştirir. Geçerli komutlarda çıkış kodu 0, geçersiz girdide 1, kesinleştirilemeyen bir kural durumunda 2 olur. `status --intended MOVE`, hamleyi oynamadan doğabilecek beraberlik talebini gösterir. C++ kütüphanesinin herkese açık başlıkları `include/chess` altındadır.

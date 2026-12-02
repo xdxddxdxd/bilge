@@ -1,0 +1,19 @@
+[Event "Rule checks"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "0-1"]
+[Annotator "A \"name\""]
+
+{Pre-game comment} 1. f3?! (1. f4 e5 2. g4 Qh4#) e5
+(1... e6 {alternate} 2. g4 Qh4#) 2. g4 $2 ; line comment
+2... Qh4# 0-1
+
+[Event "FEN check"]
+[SetUp "1"]
+[FEN "7k/8/5KQ1/8/8/8/8/8 w - - 149 42"]
+[Result "1-0"]
+
+42. Qg7# 1-0

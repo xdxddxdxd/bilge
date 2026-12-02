@@ -14,4 +14,6 @@ Sıkıştırılmış JSONL insan tarafından incelenebilir ve parça bazında do
 
 ## Ölü konum
 
-Kesin materyal durumları ve yasal matın ulaşılabilirliği kuralsal olarak incelenir. Sınır dolduğunda belirlenemedi sonucu verilir. Bu sonuç otomatik beraberliğe çevrilmez ve kural kabulünün yerine geçmez.
+Kesin materyal durumları doğrudan tanınır. Kapalı konumları çözmek için tekrar ve yarım hamle sınırları çıkarılmış daha geniş bir konum grafiği taranır. Bu grafikte bile mat yoksa gerçek oyunda da mat yoktur. Canlılık için yasal mat dizisi bulunması gerekir. Kısa arama ve sabit tohumla seçilen yasal yollar ek tanıklar bulabilir. Bu yollar kural denetiminin iç konumlarıdır ve arşivlenecek self-play maçları oluşturmaz. Kesin arama matın önceliğini, otomatik bitişleri ve mevcut tekrar geçmişini hesaba katar. Beraberlik talebinin kullanılması isteğe bağlı olduğundan ulaşılabilirlik hesabı talebin kullanılmadığı devam yollarını da inceler.
+
+Arama bütçesi dolduğunda durum `undetermined` olur. PGN'de oynanmış yasal bir mat dizisi kendi geçmişi için doğrudan canlılık kanıtıdır. Çözümlenemeyen oyun sonları ve varyantlar kabul raporunda açık kalır. [FIDE Satranç Kuralları](https://handbook.fide.com/chapter/E012023)
