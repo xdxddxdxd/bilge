@@ -1,0 +1,26 @@
+# Sıfırdan öğrenen satranç motoru
+
+Türkiye çıkışlı özgün bir C++20 satranç motoru. İlk teslim standart satranç kuralları, maç geçmişi, FEN, SAN, PGN ve doğrulama araçlarına odaklanır. Öğrenme aşamasında eğitim kaynağı motorun kendi maçları olacaktır.
+
+[Proje planı](PLAN.md) · [Ana talimat](docs/PROJECT_BRIEF.md) · [Mimari](ARCHITECTURE.md) · [Veri şeması](DATA_SCHEMA.md) · [Testler](TESTING.md) · [Kaggle rehberi](TRAINING.md) · [Kararlar](DECISIONS.md)
+
+## Derleme
+
+Kaggle'da özel not defteriyle, Linux'ta C++20 derleyicisi ve CMake ile çalışır.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+```sh
+./build/chess_cli perft 4
+./build/chess_cli legal
+./build/chess_cli fen
+./build/chess_cli status --moves g1f3 g8f6 f3g1 f6g8
+./build/chess_cli pgn validate maclar.pgn
+./build/chess_cli pgn normalize maclar.pgn
+```
+
+`perft`, `legal`, `fen` ve `status` komutları `--fen "FEN"` kabul eder. `status`, oynanmış hamleleri `--moves` ardından standart koordinat gösterimiyle alır. `status` ve PGN komutlarında `--dead-budget N` ölü konum arama bütçesini değiştirir. Kesinleştirilemeyen bir durum ayrı bir çıktı ve çıkış kodu üretir. C++ kütüphanesinin herkese açık başlıkları `include/chess` altındadır.
