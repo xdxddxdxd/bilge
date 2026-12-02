@@ -18,4 +18,6 @@ Kesin materyal durumları doğrudan tanınır. Kapalı konumları çözmek için
 
 Tahtada iki şah ile iki ila beş hafif taş kaldığında ek bir arama, yasal hamle kurallarıyla doğrulanan yakın köşe matı düzenlerine doğru devam yollarını önceliklendirir. Aday düzenler mevcut taşları ve fillerin kare rengini korur. Öncelik yalnızca kanıt arama sırasını belirler. Canlılık için gerçek bir mat konumuna ulaşılması gerekir ve arama, 75 hamle veya beş tekrar nedeniyle sona eren dalları genişletmez.
 
+Tahtada yalnızca şahlar ve en az altı at olduğunda köşe matı hedefi iki şah ile gereken iki atın karelerini belirler. Aynı renkteki atlar, iki farklı at kullanılacak şekilde hedeflere atanır. Arama, bu kareleri kapatan atları ve matı engelleyebilecek savunmaları arama önceliğini belirlerken hesaba katar. Canlılık denetimi tahtadaki tüm taşlarla oynanan yasal bir mat dizisine dayanır.
+
 Arama bütçesi dolduğunda durum `undetermined` olur. PGN'de oynanmış yasal bir mat dizisi kendi geçmişi için doğrudan canlılık kanıtıdır. Çözümlenemeyen oyun sonları ve varyantlar kabul raporunda açık kalır. [FIDE Satranç Kuralları](https://handbook.fide.com/chapter/E012023)

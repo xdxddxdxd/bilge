@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <queue>
@@ -270,56 +272,53 @@ void place_minor_pieces(const MinorSetup& setup, const std::array<Square, 9>& vi
     }
 }
 
+constexpr std::array<Square, 4> corners{
+    square_at(0, 0), square_at(0, 7), square_at(7, 0), square_at(7, 7)
+};
+
+void search_corner_layout(const MinorSetup& setup, Square corner, Color defender, MateTarget& target) {
+    std::array<Square, 9> vicinity{};
+    for (std::size_t i = 0; i < vicinity.size(); ++i) {
+        const int df = static_cast<int>(i % 3);
+        const int dr = static_cast<int>(i / 3);
+        vicinity[i] = square_at(file_of(corner) == 0 ? df : 7 - df,
+            rank_of(corner) == 0 ? dr : 7 - dr);
+    }
+
+    const auto defending_slot = king_slot(defender);
+    const auto attacking_slot = king_slot(opponent(defender));
+    const int defender_distance = king_distance(setup.squares[defending_slot], corner);
+    MinorLayout layout;
+    layout.fill(no_square);
+    layout[defending_slot] = corner;
+    for (const auto king : vicinity) {
+        if (king_distance(king, corner) < 2) {
+            continue;
+        }
+        layout[attacking_slot] = king;
+        const int distance = defender_distance + king_distance(setup.squares[attacking_slot], king);
+        place_minor_pieces(setup, vicinity, defender, layout, king_slots, distance, target);
+    }
+}
+
 std::optional<MinorLayout> nearest_minor_mate(const MinorSetup& setup) {
     MateTarget target;
-    for (const int corner_file : {0, 7}) {
-        for (const int corner_rank : {0, 7}) {
-            const auto corner = square_at(corner_file, corner_rank);
-            std::array<Square, 9> vicinity{};
-            for (std::size_t i = 0; i < vicinity.size(); ++i) {
-                const int df = static_cast<int>(i % 3);
-                const int dr = static_cast<int>(i / 3);
-                vicinity[i] = square_at(corner_file == 0 ? df : 7 - df,
-                    corner_rank == 0 ? dr : 7 - dr);
-            }
-
-            for (const auto defender : {Color::white, Color::black}) {
-                const auto defending_slot = king_slot(defender);
-                const auto attacking_slot = king_slot(opponent(defender));
-                const int defender_distance = king_distance(setup.squares[defending_slot], corner);
-                MinorLayout layout;
-                layout.fill(no_square);
-                layout[defending_slot] = corner;
-                for (const auto king : vicinity) {
-                    if (king_distance(king, corner) < 2) {
-                        continue;
-                    }
-                    layout[attacking_slot] = king;
-                    const int distance = defender_distance + king_distance(setup.squares[attacking_slot], king);
-                    place_minor_pieces(setup, vicinity, defender, layout, king_slots, distance, target);
-                }
-            }
+    for (const auto corner : corners) {
+        for (const auto defender : {Color::white, Color::black}) {
+            search_corner_layout(setup, corner, defender, target);
         }
     }
     return target.layout;
 }
 
-bool sparse_minor_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
-    if (budget == 0) {
-        return false;
-    }
-    const auto setup = sparse_minor_setup(start);
-    if (!setup) {
-        return false;
-    }
-    const auto target = nearest_minor_mate(*setup);
-    if (!target) {
-        return false;
-    }
-
+// The layout and score choose which legal line to visit first. The move
+// generator and the game's automatic endings determine whether it is a proof.
+template <class Layout, class Estimate, class Update>
+bool guided_mate(const Position& start, const Repetitions& history, std::size_t& budget,
+    const Layout& initial, const Estimate& estimate, const Update& update) {
     struct Candidate {
         Position position;
-        MinorLayout squares;
+        Layout layout;
         int score;
         std::size_t order;
     };
@@ -330,7 +329,7 @@ bool sparse_minor_mate(const Position& start, const Repetitions& history, std::s
         frontier(lower_priority);
     std::unordered_set<std::string> seen{start.repetition_key()};
     std::size_t order = 0;
-    frontier.push({start, setup->squares, layout_distance(*setup, setup->squares, *target), order++});
+    frontier.push({start, initial, estimate(initial), order++});
 
     while (budget != 0 && !frontier.empty()) {
         const auto current = frontier.top();
@@ -345,8 +344,8 @@ bool sparse_minor_mate(const Position& start, const Repetitions& history, std::s
             continue;
         }
 
-        // The visited set makes each witness path repetition-free. Only
-        // occurrences from before the search can cause a fivefold draw.
+        // Every explored path has distinct position keys. A repeat limit
+        // can therefore only come from occurrences before this search.
         const auto prior = history.find(position.repetition_key());
         if (position.halfmove_clock() >= 150 ||
             (current.order != 0 && prior != history.end() && prior->second >= 4)) {
@@ -362,13 +361,232 @@ bool sparse_minor_mate(const Position& start, const Repetitions& history, std::s
             if (!seen.insert(next.repetition_key()).second) {
                 continue;
             }
-            auto next_squares = current.squares;
-            *std::find(next_squares.begin(), next_squares.end(), move.from) = move.to;
-            const auto score = depth + 1 + 4 * layout_distance(*setup, next_squares, *target);
-            frontier.push({std::move(next), next_squares, score, order++});
+            auto layout = current.layout;
+            update(layout, move, position.piece_at(move.from));
+            const auto score = depth + 1 + 4 * estimate(layout);
+            frontier.push({std::move(next), std::move(layout), score, order++});
         }
     }
     return false;
+}
+
+bool sparse_minor_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
+    if (budget == 0) {
+        return false;
+    }
+    const auto setup = sparse_minor_setup(start);
+    if (!setup) {
+        return false;
+    }
+    const auto target = nearest_minor_mate(*setup);
+    if (!target) {
+        return false;
+    }
+    return guided_mate(start, history, budget, setup->squares, [&](const MinorLayout& layout) {
+        return layout_distance(*setup, layout, *target);
+    }, [](MinorLayout& layout, Move move, Piece) {
+        *std::find(layout.begin(), layout.end(), move.from) = move.to;
+    });
+}
+
+constexpr std::uint64_t square_bit(Square square) { return std::uint64_t{1} << square; }
+
+struct KnightGeometry {
+    std::array<std::uint64_t, no_square> attacks{};
+    std::array<std::array<int, no_square>, no_square> distances{};
+};
+
+const KnightGeometry& knight_geometry() {
+    static const auto geometry = [] {
+        KnightGeometry result;
+        for (Square from = 0; from < no_square; ++from) {
+            for (Square to = 0; to < no_square; ++to) {
+                const int df = std::abs(file_of(from) - file_of(to));
+                const int dr = std::abs(rank_of(from) - rank_of(to));
+                if (df * dr == 2) {
+                    result.attacks[from] |= square_bit(to);
+                }
+            }
+        }
+        for (Square from = 0; from < no_square; ++from) {
+            auto reached = square_bit(from);
+            auto frontier = reached;
+            int distance = 0;
+            while (frontier != 0) {
+                std::uint64_t next = 0;
+                while (frontier != 0) {
+                    const auto square = static_cast<Square>(std::countr_zero(frontier));
+                    frontier &= frontier - 1;
+                    result.distances[from][square] = distance;
+                    next |= result.attacks[square];
+                }
+                frontier = next & ~reached;
+                reached |= frontier;
+                ++distance;
+            }
+        }
+        return result;
+    }();
+    return geometry;
+}
+
+struct KnightLayout {
+    std::array<Square, 2> kings{};
+    std::array<std::uint64_t, 2> knights{};
+};
+
+std::optional<KnightLayout> crowded_knight_layout(const Position& position) {
+    KnightLayout layout;
+    for (Square square = 0; square < no_square; ++square) {
+        const auto piece = position.piece_at(square);
+        const auto side = king_slot(piece.color);
+        switch (piece.type) {
+        case PieceType::none: break;
+        case PieceType::king: layout.kings[side] = square; break;
+        case PieceType::knight: layout.knights[side] |= square_bit(square); break;
+        default: return std::nullopt;
+        }
+    }
+    const auto count = std::popcount(layout.knights[0] | layout.knights[1]);
+    if (count <= static_cast<int>(max_minor_pieces)) {
+        return std::nullopt;
+    }
+    return layout;
+}
+
+struct NearestKnight {
+    Square square = no_square;
+    int distance = 64;
+};
+
+NearestKnight nearest_knight(std::uint64_t knights, Square target, const KnightGeometry& geometry) {
+    NearestKnight result;
+    while (knights != 0) {
+        const auto knight = static_cast<Square>(std::countr_zero(knights));
+        knights &= knights - 1;
+        if (geometry.distances[target][knight] < result.distance) {
+            result = {knight, geometry.distances[target][knight]};
+        }
+    }
+    return result;
+}
+
+struct KnightGoal {
+    MinorLayout layout;
+    Color attacker;
+    Color support;
+    std::uint64_t defender_threats;
+};
+
+int knight_goal_distance(const KnightLayout& board, const KnightGoal& goal,
+    const KnightGeometry& geometry) {
+    const auto attacker = king_slot(goal.attacker);
+    const auto support = king_slot(goal.support);
+    const auto other_support = king_slot(opponent(goal.support));
+    const auto defender = king_slot(opponent(goal.attacker));
+    const auto first = nearest_knight(board.knights[attacker], goal.layout[2], geometry);
+    const auto second = nearest_knight(board.knights[support], goal.layout[3], geometry);
+
+    int knight_distance = first.distance + second.distance;
+    if (attacker == support && first.square == second.square) {
+        const auto alternatives = board.knights[attacker] & ~square_bit(first.square);
+        knight_distance = std::min(
+            first.distance + nearest_knight(alternatives, goal.layout[3], geometry).distance,
+            second.distance + nearest_knight(alternatives, goal.layout[2], geometry).distance);
+    }
+    const int king_steps = king_distance(board.kings[0], goal.layout[0]) +
+        king_distance(board.kings[1], goal.layout[1]);
+    const int threats = std::popcount(board.knights[defender] & goal.defender_threats);
+    const auto occupied = board.knights[0] | board.knights[1];
+    const auto king_targets = square_bit(goal.layout[0]) | square_bit(goal.layout[1]);
+    const int blocked = std::popcount(occupied & king_targets) +
+        std::popcount(board.knights[defender] & square_bit(goal.layout[2])) +
+        std::popcount(board.knights[other_support] & square_bit(goal.layout[3]));
+    return 2 * king_steps + knight_distance + 2 * threats + 2 * blocked;
+}
+
+std::vector<KnightGoal> knight_goals(const KnightLayout& board, const KnightGeometry& geometry) {
+    std::vector<KnightGoal> goals;
+    for (const auto corner : corners) {
+        for (const auto attacker : {Color::white, Color::black}) {
+            const auto defender = opponent(attacker);
+            auto attackers = board.knights[king_slot(attacker)];
+            const auto first = nearest_knight(attackers, corner, geometry);
+            if (first.square == no_square) {
+                continue;
+            }
+            attackers &= ~square_bit(first.square);
+            for (const auto support : {attacker, defender}) {
+                const auto support_knights = support == attacker ? attackers : board.knights[king_slot(support)];
+                const auto second = nearest_knight(support_knights, corner, geometry);
+                if (second.square == no_square) {
+                    continue;
+                }
+
+                MinorSetup setup;
+                setup.squares[0] = board.kings[0];
+                setup.squares[1] = board.kings[1];
+                setup.squares[2] = first.square;
+                setup.squares[3] = second.square;
+                setup.pieces[2] = {PieceType::knight, attacker};
+                setup.pieces[3] = {PieceType::knight, support};
+                setup.piece_count = 4;
+                MateTarget target;
+                search_corner_layout(setup, corner, defender, target);
+                if (target.layout) {
+                    const auto& layout = *target.layout;
+                    auto threats = geometry.attacks[layout[king_slot(attacker)]];
+                    if ((geometry.attacks[layout[2]] & square_bit(corner)) != 0) {
+                        threats |= geometry.attacks[layout[2]];
+                    }
+                    if (support == attacker && (geometry.attacks[layout[3]] & square_bit(corner)) != 0) {
+                        threats |= geometry.attacks[layout[3]];
+                    }
+                    goals.push_back({layout, attacker, support, threats});
+                }
+            }
+        }
+    }
+    std::stable_sort(goals.begin(), goals.end(), [&](const KnightGoal& left, const KnightGoal& right) {
+        return knight_goal_distance(board, left, geometry) < knight_goal_distance(board, right, geometry);
+    });
+    constexpr std::size_t goal_limit = 4;
+    if (goals.size() > goal_limit) {
+        goals.erase(goals.begin() + goal_limit, goals.end());
+    }
+    return goals;
+}
+
+bool crowded_knight_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
+    if (budget == 0) {
+        return false;
+    }
+    const auto initial = crowded_knight_layout(start);
+    if (!initial) {
+        return false;
+    }
+    const auto& geometry = knight_geometry();
+    const auto goals = knight_goals(*initial, geometry);
+    if (goals.empty()) {
+        return false;
+    }
+
+    // Prioritize the kings and two knights needed for a mating shape.
+    // Surplus knights matter when they block a target square or can defend.
+    return guided_mate(start, history, budget, *initial, [&](const KnightLayout& layout) {
+        int distance = std::numeric_limits<int>::max();
+        for (const auto& goal : goals) {
+            distance = std::min(distance, knight_goal_distance(layout, goal, geometry));
+        }
+        return distance;
+    }, [](KnightLayout& layout, Move move, Piece piece) {
+        const auto side = king_slot(piece.color);
+        if (piece.type == PieceType::king) {
+            layout.kings[side] = move.to;
+        } else {
+            layout.knights[side] ^= square_bit(move.from) | square_bit(move.to);
+        }
+    });
 }
 
 struct Frame {
@@ -454,7 +672,8 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     const auto remaining = reserved_for_exact + witness_budget;
     auto minor_budget = std::min(remaining / 4, std::size_t{8'192});
     const auto initial_minor_budget = minor_budget;
-    if (sparse_minor_mate(position, repetitions, minor_budget)) {
+    if (sparse_minor_mate(position, repetitions, minor_budget) ||
+        crowded_knight_mate(position, repetitions, minor_budget)) {
         return MateReachability::possible;
     }
     const auto deep_budget = remaining - initial_minor_budget + minor_budget;

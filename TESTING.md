@@ -114,7 +114,11 @@ Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0
 
 `4nnnk/8/8/8/8/8/8/KNN5 w - - 0 1` beş at örneği ve `5bnk/8/8/8/8/8/8/KBNN4 w - - 0 1` karışık at–fil örneği artık varsayılan bütçede her iki hamle sırası için `ongoing` döndürüyor. Beş atlı konumun sekiz tahta simetrisi, iki hamle sırası ile toplam 16 ayrı komut satırı kontrolünde aynı sonucu verdi. Aynı konumun 149 yarım hamlelik sınır örneği `dead_position` olarak doğrulandı. GCC 15.2 ve Clang 20.1.2 ile beş hızlı testin tamamı geçti. Linux ve derin Perft paketi toplu aşama doğrulamasına ayrıldı.
 
+## Altı ve daha fazla at içeren konumlar
+
+Güncellenen kural motoru, önceki Kaggle taramasında belirsiz kalan 34 FEN'in tamamında varsayılan 250.000 bütçeyle yasal bir mat yolu buldu. Ayrı izlenen altı atlı örnek de `ongoing` döndürdü. Hızlı kural testi üç yeni mat örneğini ve 149 yarım hamle sayacının getirdiği otomatik beraberlik sınırını kapsıyor. GCC 15.2 ve Clang 20.1.2 ile beş hızlı testin tamamı geçti. Güncellenen sürümün 242 konumluk tam taraması Kaggle'da doğrulama bekliyor.
+
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Altı atın bulunduğu `3nnnnk/8/8/8/8/8/8/KNN5 w - - 0 1` örneği varsayılan bütçede `undetermined` ve çıkış kodu 2 verdi. Toplu taramada yasal mat yolu doğrulanan 34 konum daha belirsiz kaldı. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması ve güncellenen sürümde toplu at taraması açık. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
