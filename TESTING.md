@@ -244,3 +244,13 @@ Windows'ta GCC 15.2 ile CMake Release derlemesinden sonra yerel CPU'da dört par
 ## Aşama 2 arama prototipi
 
 Kaggle'da `RUN_SEARCH_TESTS = True` ayarı 3 yarım hamlelik Alpha-Beta skorlarını budamasız Minimax ile karşılaştırır. Aynı girdiyle eylemin, skorun ve düğüm sayısının tekrarlanabildiğini doğrular. Mat, otomatik beraberlik, mevcut ve bildirilen hamleyle yapılabilen beraberlik talepleri, maç geçmişinin korunması ve belirsiz kural durumu test edilir. GitHub kaydı için `phase2-<commit>.log` dosyasından kaynak commit'ini, CTest sonucunu, süreyi ve düğüm sayımlarını alın. [Kaggle çalışma akışı](TRAINING.md)
+
+### Aşama 2 Kaggle doğrulaması
+
+Paylaşılan `phase2-93f8b4a6ebf6.log` çıktısında kaynak commit'i `93f8b4a6ebf65fff7d52e65e955d94cd178c2d61`, derleyici GCC 13.3.0 ve derleme türü `Release` olarak kaydedildi. `chess_search` hedefi 5,63 saniyede geçti. `run_phase2.py` çıkış kodu 0 oldu.
+
+- Tek hamlede mat örneğinde Minimax 24, Alpha-Beta 9 düğüm ziyaret etti.
+- Üçüncü yarım hamlede zorunlu mat örneğinde Minimax 1.229, Alpha-Beta 660 düğüm ziyaret etti.
+- Siyahın hamle sırasında olduğu konumda sıfır puanlı ve özel değerlendirmeli karşılaştırmaların her birinde Minimax 54, Alpha-Beta 45 düğüm ziyaret etti.
+
+Dört karşılaştırmada Alpha-Beta ve Minimax skorları eşleşti. Alpha-Beta tekrarlanan aramalarda aynı eylemi, skoru ve düğüm sayısını verdi.
