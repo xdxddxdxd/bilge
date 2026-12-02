@@ -271,7 +271,11 @@ void game_rules() {
         "5nnk/8/8/8/8/8/8/KNN5 w - - 0 1",
         "5nnk/8/8/8/8/8/8/KNN5 b - - 0 1",
         "5bnk/8/8/8/8/8/8/KBN5 w - - 0 1",
-        "7k/8/8/8/8/8/8/KNNNN3 w - - 0 1"
+        "7k/8/8/8/8/8/8/KNNNN3 w - - 0 1",
+        "4nnnk/8/8/8/8/8/8/KNN5 w - - 0 1",
+        "4nnnk/8/8/8/8/8/8/KNN5 b - - 0 1",
+        "5bnk/8/8/8/8/8/8/KBNN4 w - - 0 1",
+        "5bnk/8/8/8/8/8/8/KBNN4 b - - 0 1"
     };
     for (const auto fen : other_minor_endings) {
         require(Game(Position::from_fen(fen)).status().termination == Termination::ongoing, fen);
@@ -283,6 +287,10 @@ void game_rules() {
     const Game four_minor_deadline(Position::from_fen("5nnk/8/8/8/8/8/8/KNN5 w - - 149 76"));
     require(four_minor_deadline.status().termination == Termination::dead_position,
         "a four-minor witness cannot extend past an automatic draw");
+
+    const Game five_minor_deadline(Position::from_fen("4nnnk/8/8/8/8/8/8/KNN5 w - - 149 76"));
+    require(five_minor_deadline.status().termination == Termination::dead_position,
+        "a five-minor witness cannot extend past an automatic draw");
 
     const Game same_color_bishops(Position::from_fen("7k/8/8/1B6/8/1B6/8/KB6 w - - 0 1"));
     require(same_color_bishops.status().termination == Termination::dead_position,

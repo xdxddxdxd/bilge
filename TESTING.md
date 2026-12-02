@@ -58,7 +58,11 @@ Daha önce 4.000.000 bütçeye kadar belirsiz kalan `6nk/8/8/8/8/8/8/KN6 w - - 0
 
 Önceki sürümün belirsiz bıraktığı `5nnk/8/8/8/8/8/8/KNN5 w - - 0 1` örneği iki hamle sırasında da varsayılan bütçede `ongoing` döndürüyor. Testler aynı konumun 149 yarım hamleye gelmiş hâlinde `dead_position` sonucunu, ayrıca çıplak şaha karşı dört atı ve iki tarafın da fil ile ata sahip olduğu bir örneği doğruluyor. GCC 15.2 ve Clang 20.1.2 ile beş testin tamamı geçti. Dört hafif taş örneklerini içeren `10af86a` sürümü Kaggle taslak oturumunda derlendi. `quick` etiketli beş test 2,08 saniyede geçti ve `chess_cli perft 4` beklenen 197.281 düğümü sıfır çıkış koduyla verdi.
 
+## Beş hafif taşlı konumlar
+
+`4nnnk/8/8/8/8/8/8/KNN5 w - - 0 1` beş at örneği ve `5bnk/8/8/8/8/8/8/KBNN4 w - - 0 1` karışık at–fil örneği artık varsayılan bütçede her iki hamle sırası için `ongoing` döndürüyor. Beş atlı konumun sekiz tahta simetrisi, iki hamle sırası ile toplam 16 ayrı komut satırı kontrolünde aynı sonucu verdi. Aynı konumun 149 yarım hamlelik sınır örneği `dead_position` olarak doğrulandı. GCC 15.2 ve Clang 20.1.2 ile beş hızlı testin tamamı geçti. Linux ve derin Perft paketi toplu aşama doğrulamasına ayrıldı.
+
 ## Açık kabul maddeleri
 
-- Genel ölü konum doğrulaması açık. Beş atın bulunduğu `4nnnk/8/8/8/8/8/8/KNN5 w - - 0 1` örneği varsayılan bütçede `undetermined` ve çıkış kodu 2 verdi. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
+- Genel ölü konum doğrulaması açık. Altı atın bulunduğu `3nnnnk/8/8/8/8/8/8/KNN5 w - - 0 1` örneği varsayılan bütçede `undetermined` ve çıkış kodu 2 verdi. Arama ve öğrenmeye geçiş kural kabulüne bağlıdır.
 - Özel GitHub arşivine örnek yükleme, kesinti ve geri yükleme denemesi ilk self-play'in giriş koşuludur.
