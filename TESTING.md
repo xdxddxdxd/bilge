@@ -258,3 +258,9 @@ Dört karşılaştırmada Alpha-Beta ve Minimax skorları eşleşti. Alpha-Beta 
 ## Aşama 3 model doğrulaması
 
 PC'de beş hızlı kural testine ek olarak `./build/chess_model_tests --smoke` aynı tohumla başlatmayı, normalize WDL çıktısını ve checkpoint gidiş-dönüşünü kontrol eder. Kaggle'da `RUN_MODEL_TESTS = True` tam paketi çalıştırır. Paket ham tahta ve durum girdilerini, büyük logit değerlerinde `softmax` hesabını, sayısal türev ile SGD gradyanını, bozuk checkpoint'leri, kayıtlı adımdan devamı ve Alpha-Beta entegrasyonunu doğrular. Başarılı koşu, tohum `1` ile başlangıç checkpoint'ini oluşturur ve tahminini rapora yazar.
+
+### Aşama 3 Kaggle sonucu
+
+Paylaşılan `phase3-943c5324f00c.log` çıktısında `943c5324f00ce57c248a6705bf1c08a11e9fd6f7` kaynak sürümü GCC 13.3.0 ile `Release` olarak derlendi. `chess_model` 0,56 saniyede geçti. Toplam CTest süresi 0,57 saniye oldu.
+
+Kaggle koşusu tohum `1` ve sıfır SGD adımıyla `phase3-943c5324f00c-seed-1.bwdl` dosyasını üretti ve diskteki dosyayı yükleyerek başlangıç konumu için WDL tahminini hesapladı. [Başlangıç modeli kaydı](MODEL_HISTORY.md#ilk-başlangıç-modeli)
