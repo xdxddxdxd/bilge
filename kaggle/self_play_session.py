@@ -111,17 +111,26 @@ def publish_checkpoint(client, branch, cli, release, number, record, model):
     return restore_checkpoint(client, branch, cli, number, record["run_id"])
 
 
+def stop_reason(record, commit):
+    if record is None:
+        return None
+    if record["status"] == "complete":
+        return "complete"
+    if record["termination"] == "rule_undetermined" and record["engine_commit"] == commit:
+        return "rule_undetermined"
+    return None
+
+
 def run_session(report, client, branch, cli, commit, root):
     run_id = run_id_for(client, SESSION_TAG)
     number = latest_number(client, branch)
-    previous, manifest = (restore_checkpoint(client, branch, cli, number, run_id) if number else (None, None))
-    reused = previous is not None and (previous["status"] == "complete" or
-                                     (previous["termination"] == "rule_undetermined" and
-                                      previous["engine_commit"] == commit))
+    record, manifest = restore_checkpoint(client, branch, cli, number, run_id) if number else (None, None)
+    stop = stop_reason(record, commit)
+    reused = stop is not None
+    elapsed = 0.0
+    segments = 0
     if reused:
-        record = previous
         verify_model(client, manifest["model"])
-        start, elapsed = record["ply_count"], 0.0
     else:
         release = release_for(client, SESSION_TAG, branch, name=SESSION_TAG,
                               body="Standart başlangıçtan devam eden Bilge self-play kaydı.")
@@ -131,20 +140,30 @@ def run_session(report, client, branch, cli, commit, root):
             model_file.write_bytes(verify_model(client, model))
         else:
             path = f"self-play/{OPENING.tag}/game.json"
-            previous = restore_pilot(client, branch, cli, run_id_for(client, OPENING.tag), OPENING, path)
+            record = restore_pilot(client, branch, cli, run_id_for(client, OPENING.tag), OPENING, path)
             model = prepare_model(report, client, release, cli, model_file)
-            require(previous is None or all(player["model_id"] == model["model_id"]
-                                            for player in previous["players"].values()),
+            require(record is None or all(player["model_id"] == model["model_id"]
+                                          for player in record["players"].values()),
                     "önceki açılış pilotu farklı bir model kullanıyor")
-        start = previous["ply_count"] if previous else 0
-        write_line(report, f"Bilge {start}. yarım hamleden sonra en çok {OPENING.ply_limit} yeni yarım hamle "
+
+    start = record["ply_count"] if record else 0
+    while stop is None:
+        segment_start = record["ply_count"] if record else 0
+        write_line(report, f"Bilge {segment_start}. yarım hamleden sonra en çok {OPENING.ply_limit} yeni yarım hamle "
                    f"ve {OPENING.time_limit} saniye oynayacak.\n")
-        record = extend_game(cli, model_file, model, commit, run_id, previous)
+        record = extend_game(cli, model_file, model, commit, run_id, record)
         verify_record(cli, record, model, run_id)
         number += 1
         record, manifest = publish_checkpoint(client, branch, cli, release, number, record, model)
         segment = record["segments"][-1]
-        elapsed = (timestamp(segment["ended_at"]) - timestamp(segment["started_at"])).total_seconds()
+        elapsed += (timestamp(segment["ended_at"]) - timestamp(segment["started_at"])).total_seconds()
+        segments += 1
+        write_line(report, f"Devam kaydı {number} doğrulandı. Maç {record['ply_count']} yarım hamlede.\n")
+        report_timing(report, record, start=segment_start)
+        stop = stop_reason(record, commit)
+        if stop is None and record["ply_count"] == segment_start:
+            stop = "no_progress"
+            write_line(report, "Bu parçada yeni hamle oynanamadı. Son doğrulanmış maç kaydı saklandı.\n")
 
     if record["status"] == "complete":
         final = {**manifest["shard"], "model": manifest["model"]}
@@ -155,5 +174,5 @@ def run_session(report, client, branch, cli, commit, root):
     write_line(report, f"Bilge self-play pilot: status={record['status']} plies={record['ply_count']} reused={reuse} "
                f"seconds={elapsed:.2f} termination={record['termination']}\n")
     write_line(report, f"Bilge self-play resume: from_ply={start} added_plies={played} checkpoint={number}\n")
-    if not reused:
-        report_timing(report, record, start=start)
+    result = record["result"] or "none"
+    write_line(report, f"Bilge self-play session: segments={segments} stop={stop} result={result}\n")

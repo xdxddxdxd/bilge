@@ -93,6 +93,11 @@ def collect_metrics(output):
     if resume:
         metrics.update(pilot_resumed_from_ply=int(resume[1]), pilot_added_plies=int(resume[2]),
                        pilot_checkpoint=int(resume[3]))
+    session = re.search(r"(?m)^Bilge self-play session: segments=(\d+) "
+                        r"stop=(complete|rule_undetermined|no_progress) result=(1-0|0-1|1/2-1/2|none)$", output)
+    if session:
+        metrics.update(pilot_segments=int(session[1]), pilot_session_stop=session[2],
+                       pilot_result=None if session[3] == "none" else session[3])
     return metrics
 
 

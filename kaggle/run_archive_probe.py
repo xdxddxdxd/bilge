@@ -115,7 +115,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, help="Use an existing chess_cli for a quick local probe")
     parser.add_argument("--archive-repo", help="Private owner/repository for the synthetic GitHub archive probe")
-    parser.add_argument("--pilot", action="store_true", help="Run bounded self-play after the archive probe")
+    parser.add_argument("--pilot", action="store_true", help="Continue self-play automatically after the archive probe")
     args = parser.parse_args()
     if args.pilot and not args.archive_repo:
         parser.error("--pilot requires a private --archive-repo")
