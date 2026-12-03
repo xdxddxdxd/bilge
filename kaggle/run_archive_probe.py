@@ -134,10 +134,14 @@ def main():
             if not args.cli:
                 run_logged(report, [
                     "cmake", "-S", str(source), "-B", str(build),
-                    "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=OFF",
+                    "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON", "-DCHESS_EXTENDED_TESTS=OFF",
                 ])
                 jobs = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-                run_logged(report, ["cmake", "--build", str(build), "--parallel", str(jobs), "--target", "chess_cli"])
+                run_logged(report, [
+                    "cmake", "--build", str(build), "--parallel", str(jobs),
+                    "--target", "chess_cli", "chess_self_play_tests",
+                ])
+                run_logged(report, ["ctest", "--test-dir", str(build), "--no-tests=error", "--verbose", "-L", "^self_play$"])
             with tempfile.TemporaryDirectory(dir=workspace) as directory:
                 root = Path(directory)
                 shards = exercise_archive(report, cli, commit, root)

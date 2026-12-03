@@ -1,0 +1,94 @@
+#include "chess/notation.hpp"
+#include "chess/self_play.hpp"
+
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+
+namespace {
+
+using namespace chess;
+
+void require(bool condition, const char* message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+void mate_and_exploration() {
+    const auto initial = Position::from_fen("7k/8/5KQ1/8/8/8/8/8 w - - 149 1");
+    const auto decisive = play_self_game(initial, {}, {}, {1, 1, 0.0});
+    require(decisive.end == SelfPlayEnd::complete && decisive.final_status &&
+        decisive.final_status->termination == Termination::checkmate &&
+        decisive.final_status->winner == Color::white, "mate must finish before the ply limit");
+    require(decisive.moves.size() == 1 && decisive.moves[0].move == *parse_coordinate("g6g7") &&
+        !decisive.moves[0].explored && decisive.moves[0].search_nodes.value_or(0) > 0,
+        "mate must record the action and search node count");
+
+    const auto explored = play_self_game(initial, {}, {}, {5, 1, 1.0});
+    const auto repeated = play_self_game(initial, {}, {}, {5, 1, 1.0});
+    require(explored.moves == repeated.moves && explored.moves.size() == 1 && explored.moves[0].explored &&
+        !explored.moves[0].search_nodes, "a fixed seed must repeat the exploratory action");
+    Game replay(initial);
+    require(replay.replay(explored.moves[0].move) && replay.status().terminal(),
+        "an exploratory move must be legal and replayable");
+}
+
+void intended_draw() {
+    const auto initial = Position::from_fen("7k/8/8/8/8/8/Q7/K7 w - - 99 1");
+    const auto draw = play_self_game(initial, {}, {}, {1, 1, 0.0});
+    require(draw.end == SelfPlayEnd::complete && draw.final_status &&
+        draw.final_status->termination == Termination::claimed_fifty_moves && !draw.final_status->winner,
+        "search must be able to end the game with a claim");
+    require(draw.moves.empty() && draw.claim && draw.claim->intended && draw.claim->claim == Claim::fifty_moves,
+        "the intended move must be recorded only as part of the claim");
+    Game replay(initial);
+    require(replay.claim_draw(draw.claim->claim, draw.claim->intended) && replay.ply_count() == 0,
+        "the recorded claim must be replayable without a move");
+}
+
+void incomplete_game() {
+    const auto initial = Position::from_fen("4Q2k/5K2/8/8/8/8/8/8 b - - 0 1");
+    const auto bounded = play_self_game(initial, {}, {}, {1, 1, 0.0});
+    require(bounded.end == SelfPlayEnd::ply_limit && !bounded.final_status && bounded.moves.size() == 1 &&
+        bounded.moves[0].move == *parse_coordinate("h8h7"), "the ply limit must preserve moves without a result");
+
+    std::stop_source stop;
+    int evaluations = 0;
+    const Evaluator black = [&](const Position&) {
+        ++evaluations;
+        stop.request_stop();
+        return 0;
+    };
+    const auto interrupted = play_self_game(initial, {}, black, {1, 2, 0.0}, stop.get_token());
+    require(interrupted.end == SelfPlayEnd::interrupted && !interrupted.final_status &&
+        interrupted.moves.empty() && evaluations > 0, "an interrupted search must leave its action unapplied");
+
+    const auto uncertain = play_self_game(initial, {}, {}, {1, 1, 0.0, 0});
+    require(uncertain.end == SelfPlayEnd::undetermined && !uncertain.final_status &&
+        uncertain.moves.empty() && uncertain.unresolved_fen == initial.fen(),
+        "an unresolved position must stay resultless");
+
+    bool rejected = false;
+    try {
+        (void)play_self_game(initial, {}, {}, {1, 1, std::numeric_limits<double>::quiet_NaN()});
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    require(rejected, "invalid exploration probability must be rejected");
+}
+
+} // namespace
+
+int main() {
+    try {
+        mate_and_exploration();
+        intended_draw();
+        incomplete_game();
+        std::cout << "Synthetic self-play checks passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

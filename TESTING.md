@@ -284,3 +284,7 @@ Genel ölü konum doğrulaması açık bir kural maddesidir. Aşama 4'ün ilk se
 `python -B kaggle/run_archive_probe.py --cli build/chess_cli` mevcut derlemeyle kısa provayı çalıştırır. `--cli` verilmeden Kaggle'da çalıştırıldığında motoru derler ve `archive-probe-<commit>.log` raporunu üretir. Sentetik iki işin hareketleri motorla yeniden oynatılır. Prova, manifest öncesi kesintiyi, aynı parça için tekrar denemeyi, yarım kalan işin yeni denemesini, tamamlanmış kayıtların birleştirilmesini ve bozuk verinin reddedilmesini sınar.
 
 Varsayılan Kaggle provası geçici dizindeki ekleri ve manifestleri kullanır. `ARCHIVE_REPO` ve arşiv anahtarı ayarlandığında gerçek özel GitHub Release ekleri ve Git manifestleri üzerinden aktarım, özet doğrulaması, tekrar deneme ve geri yükleme ayrıca sınanır. Otomatik raporun `archive_probe` alanı bu iki koşuyu `local_simulation` ve `private_github` değerleriyle ayırt eder. [Kaggle ve GitHub rapor ayarları](TRAINING.md#otomatik-github-test-raporları)
+
+### Sentetik self-play kontrolleri
+
+Kaggle arşiv provası `chess_self_play` hedefini de çalıştırır. Sentetik konumlarda aramanın matı ve gerekçeli beraberlik talebini kaydetmesi, aynı tohumla yasal keşif hamlesinin tekrarlanması ve kesinti, yarım hamle sınırı veya belirsiz kural durumunda maçın sonuçsuz kalması sınanır. İlk veri üreten self-play koşusu için özel arşiv doğrulaması gerekir.
