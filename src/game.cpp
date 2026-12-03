@@ -745,13 +745,14 @@ struct EndgamePiece {
 
 struct SmallEndgame {
     std::array<Square, 2> kings{};
-    std::array<EndgamePiece, 4> pieces{};
+    std::array<EndgamePiece, 7> pieces{};
 };
 
 std::optional<SmallEndgame> small_endgame(const Position& position) {
     SmallEndgame layout;
     std::size_t count = 0;
     bool has_pawn_or_major = false;
+    bool has_minor = false;
     for (Square square = 0; square < no_square; ++square) {
         const auto piece = position.piece_at(square);
         if (piece.type == PieceType::none) {
@@ -767,8 +768,11 @@ std::optional<SmallEndgame> small_endgame(const Position& position) {
         layout.pieces[count++] = {piece, square};
         has_pawn_or_major = has_pawn_or_major || piece.type == PieceType::pawn ||
             piece.type == PieceType::queen || piece.type == PieceType::rook;
+        has_minor = has_minor || piece.type == PieceType::knight || piece.type == PieceType::bishop;
     }
-    if (!has_pawn_or_major) {
+    // The distance estimate covers pawn promotion and major-piece mates.
+    // Keep the existing scope for positions with additional minor pieces.
+    if (!has_pawn_or_major || (count > 4 && has_minor)) {
         return std::nullopt;
     }
     return layout;
@@ -824,15 +828,9 @@ int small_endgame_distance(const SmallEndgame& layout) {
     return distance;
 }
 
-bool small_endgame_mate(const Position& start, const Repetitions& history, std::size_t& budget) {
-    if (budget == 0) {
-        return false;
-    }
-    const auto initial = small_endgame(start);
-    if (!initial) {
-        return false;
-    }
-    return guided_mate(start, history, budget, *initial, small_endgame_distance,
+bool small_endgame_mate(const Position& start, const Repetitions& history, std::size_t& budget,
+    const SmallEndgame& initial) {
+    return guided_mate(start, history, budget, initial, small_endgame_distance,
         [](SmallEndgame& layout, Move move, Piece piece) {
             auto from = move.from;
             auto to = move.to;
@@ -974,6 +972,16 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
             return MateReachability::possible;
         }
     }
+    const auto endgame = small_endgame(position);
+    // The exact reserve guarantees a full guided grant at the later stage.
+    // Try it earlier for the larger pawn and major-piece endgames.
+    const bool guide_first = endgame && endgame->pieces[4].square != no_square &&
+        reserved_for_exact >= 4 * guided_limit;
+    auto early_guided_budget = guide_first ? guided_limit : 0;
+    if (guide_first && small_endgame_mate(position, repetitions, early_guided_budget, *endgame)) {
+        return MateReachability::possible;
+    }
+    const auto early_guided_used = guide_first ? guided_limit - early_guided_budget : 0;
     auto early_sample_budget = sample_first ? sample_limit : 0;
     if (sample_first && sampled_mate(position, repetitions, early_sample_budget)) {
         return MateReachability::possible;
@@ -996,13 +1004,14 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
         }
         witness_budget -= grant - pawn_budget;
     }
-    const auto remaining = reserved_for_exact + witness_budget;
-    auto guided_budget = std::min(remaining / 4, guided_limit);
+    const auto remaining = reserved_for_exact + witness_budget - early_guided_used;
+    auto guided_budget = std::min(remaining / 4, guided_limit - early_guided_used);
     const auto initial_guided_budget = guided_budget;
     if (sparse_minor_mate(position, repetitions, guided_budget) ||
         crowded_knight_mate(position, repetitions, guided_budget) ||
         crowded_mixed_mate(position, repetitions, guided_budget) ||
-        small_endgame_mate(position, repetitions, guided_budget)) {
+        (!guide_first && endgame && guided_budget != 0 &&
+            small_endgame_mate(position, repetitions, guided_budget, *endgame))) {
         return MateReachability::possible;
     }
     auto exact_budget = remaining - initial_guided_budget + guided_budget;
