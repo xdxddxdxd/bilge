@@ -16,6 +16,6 @@ Not defterinin ilk kod hücresinde `SOURCE_REF` olarak doğrulanacak GitHub dal�
 
 ## Aşama 4 özel arşiv provası
 
-Varsayılan `RUN_ARCHIVE_PROBE = True` yerel sentetik provayı koşturur. Canlı aktarım için `ARCHIVE_REPO` alanına seçilen, ilk commit'i olan özel GitHub deposunun `sahip/depo` adını yazın. Mevcut `GITHUB_TOKEN` o depoda **Contents: Read and write** yetkisine sahipse aynı anahtar kullanılır. Varsa arşive yazma izinli ayrı `BILGE_ARCHIVE_TOKEN` önceliklidir. Prova özel depoya sentetik Release ekleri yükler, SHA-256 özetini indirerek doğrular ve manifest üzerinden kayıtları geri yükler. [GitHub Release ekleri](https://docs.github.com/en/rest/releases/assets)
+`phase4/archive` dalındaki `kaggle/rules.ipynb` not defterini içe aktarıp `Run All` ile sentetik testleri, canlı arşiv provasını ve GitHub raporlamasını birlikte çalıştırın. Not defteri arşiv hedefini kaynak depo adına `-archive` ekleyerek seçer. `ARCHIVE_REPO` başka bir özel depo için değiştirilebilir. Mevcut `GITHUB_TOKEN` o depoda **Contents: Read and write** yetkisine sahipse aynı anahtar kullanılır. Varsa arşive yazma izinli ayrı `BILGE_ARCHIVE_TOKEN` önceliklidir. Prova özel depoya sentetik Release ekleri yükler, SHA-256 özetini indirerek doğrular ve manifest üzerinden kayıtları geri yükler. [GitHub Release ekleri](https://docs.github.com/en/rest/releases/assets)
 
 Eğitim, Aşama 1 doğrulaması ve arşiv kurtarma denemesi tamamlandığında başlar. Erişim anahtarları Kaggle Secrets üzerinden okunur.
