@@ -1,0 +1,1 @@
+{"archive_probe":"private_github","duration_seconds":23.12,"exit_code":0,"metrics":{"ctest_failed":0,"ctest_total":1},"run_id":"990abbc19bae460a963381cbc97fc224","schema_version":1,"source_commit":"48aa5900b2e9113fd2b5df165018ba7635f7c67e","started_at":"2026-12-03T09:40:35.156093+00:00","status":"passed","suite":"archive"}
