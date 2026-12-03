@@ -8,13 +8,13 @@ from uuid import NAMESPACE_URL, uuid5
 
 from archive import (
     GameShard, INITIAL_FEN, decode_shard, encode_shard, json_bytes, read_shard_records,
-    require, shard_metadata, validate_game,
+    require, shard_metadata, timestamp, validate_game,
 )
 from private_archive_probe import attach_asset, attach_remote, release_for
 from run_phase1 import run_logged, write_line
 
 
-PILOT_TAG = "bilge-self-play-pilot-v1"
+PILOT_TAG = "bilge-self-play-pilot-v2"
 PILOT_MANIFEST = f"self-play/{PILOT_TAG}/game.json"
 PLY_LIMIT = 4
 TIME_LIMIT = 60
@@ -146,5 +146,6 @@ def run_pilot(report, client, branch, cli, commit, root):
         require(record is not None, "ilk self-play manifesti geri yüklenemedi")
 
     reuse = "yes" if reused else "no"
-    write_line(report, f"Bilge self-play pilot: status={record['status']} plies={record['ply_count']} reused={reuse}\n")
-    write_line(report, f"İlk self-play kaydı özel arşivden doğrulandı: {record['termination']}.\n")
+    elapsed = (timestamp(record["ended_at"]) - timestamp(record["started_at"])).total_seconds()
+    write_line(report, f"Bilge self-play pilot: status={record['status']} plies={record['ply_count']} reused={reuse} seconds={elapsed:.2f}\n")
+    write_line(report, f"Self-play pilot kaydı özel arşivden doğrulandı: {record['termination']}.\n")

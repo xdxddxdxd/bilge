@@ -13,7 +13,7 @@ from archive import (
 )
 from github_storage import GitHubError
 from private_archive_probe import exercise_private_archive
-from run_phase1 import run_logged, write_line
+from run_phase1 import run_logged, verify_results, write_line
 from self_play_pilot import run_pilot
 
 
@@ -118,6 +118,8 @@ def main():
     args = parser.parse_args()
     if args.pilot and not args.archive_repo:
         parser.error("--pilot requires a private --archive-repo")
+    if args.pilot and args.cli:
+        parser.error("the pilot needs a Kaggle build with the full rule suite")
     source = Path(__file__).resolve().parents[1]
     commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     workspace = source.parent
@@ -135,16 +137,23 @@ def main():
         try:
             cli = args.cli.resolve() if args.cli else build / "chess_cli"
             if not args.cli:
+                extended = "ON" if args.pilot else "OFF"
                 run_logged(report, [
                     "cmake", "-S", str(source), "-B", str(build),
-                    "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON", "-DCHESS_EXTENDED_TESTS=OFF",
+                    "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON", f"-DCHESS_EXTENDED_TESTS={extended}",
                 ])
                 jobs = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+                targets = ["chess_cli", "chess_self_play_tests"]
+                if args.pilot:
+                    targets.extend(["chess_tests", "chess_knight_endgames", "chess_dead_position_batch"])
                 run_logged(report, [
                     "cmake", "--build", str(build), "--parallel", str(jobs),
-                    "--target", "chess_cli", "chess_self_play_tests",
+                    "--target", *targets,
                 ])
-                run_logged(report, ["ctest", "--test-dir", str(build), "--no-tests=error", "--verbose", "-L", "^self_play$"])
+                ctest = ["ctest", "--test-dir", str(build), "--no-tests=error", "--verbose", "-L"]
+                if args.pilot:
+                    verify_results(run_logged(report, [*ctest, "^(quick|extended)$"]))
+                run_logged(report, [*ctest, "^self_play$"])
             with tempfile.TemporaryDirectory(dir=workspace) as directory:
                 root = Path(directory)
                 shards = exercise_archive(report, cli, commit, root)

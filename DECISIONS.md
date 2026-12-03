@@ -31,3 +31,5 @@ Piyonlar karşılıklı bloke olduğunda, taşların erişebileceği kareler har
 İki şahın yanında en fazla dört taş bulunduğunda, piyon sürüşleri ve terfiden sonra kale veya vezirle kurulan köşe matı düzenleri yasal mat yolunu aramak için kullanılabilir. Arama, derinliği yarım hamle sayacından ayrı izler. Terfi ve piyon sürüşü yasal olarak sayacı sıfırlar. Yalnızca kurallara uygun bir devam gerçekten matla biterse konum canlı olarak doğrulanır.
 
 Arama bütçesi dolduğunda durum `undetermined` olur. PGN'de oynanmış yasal bir mat dizisi kendi geçmişi için doğrudan canlılık kanıtıdır. Çözümlenemeyen oyun sonları ve varyantlar kabul raporunda açık kalır. [FIDE Satranç Kuralları](https://handbook.fide.com/chapter/E012023)
+
+İlerleyebilen piyonların bulunduğu konumlarda bütçe yeterliyse tekrarlanabilir yasal yürüyüş erken denenir. Yalnızca ulaşılan yasal mat canlılık kanıtıdır. Yürüyüş başarısız olursa önceki kanıt aramaları korunur ve erken yürüyüşte harcanan düğümler aynı toplam bütçeden düşülür. Alpha-Beta bildirilen hamleyle beraberlik talebini, geçmiş üçüncü tekrara veya sayaç elli hamleye izin verdiğinde tarar.

@@ -20,10 +20,18 @@ std::optional<DrawClaimAction> draw_action(DrawClaims available, std::optional<M
     return std::nullopt;
 }
 
+bool can_announce_draw(const Game& game) {
+    // The third occurrence needs two cycles of at least four plies each.
+    return game.ply_count() >= 7 || game.position().halfmove_clock() >= 99;
+}
+
 std::optional<DrawClaimAction> find_draw(const Game& game, DrawClaims available,
     const std::vector<Move>& moves) {
     if (auto claim = draw_action(available, std::nullopt)) {
         return claim;
+    }
+    if (!can_announce_draw(game)) {
+        return std::nullopt;
     }
     // The caller already established that the game is ongoing.
     for (const auto move : moves) {
@@ -67,16 +75,20 @@ struct Search {
             return {};
         }
 
-        const auto moves = game.position().legal_moves();
-        const auto draw = find_draw(game, status.claims, moves);
         if (depth == 0) {
             const auto score = evaluate(game.position());
             if (score <= -lowest_mate_score || score >= lowest_mate_score) {
                 throw std::invalid_argument("evaluation score is in the reserved mate range");
             }
-            return {draw ? std::max(score, 0) : score, std::nullopt};
+            if (score < 0 && (status.claims.threefold || status.claims.fifty_moves ||
+                (can_announce_draw(game) && find_draw(game, status.claims, game.position().legal_moves())))) {
+                return {0, std::nullopt};
+            }
+            return {score, std::nullopt};
         }
 
+        const auto moves = game.position().legal_moves();
+        const auto draw = find_draw(game, status.claims, moves);
         NodeResult best{-infinity, std::nullopt};
         if (draw) {
             best = {0, *draw};

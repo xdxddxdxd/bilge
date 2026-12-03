@@ -938,11 +938,22 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     // A locked pawn structure can leave a larger closed graph when a minor
     // piece can still move. Let the relaxed proof use more of the same budget.
     const auto proof_budget = pawns.pawns_present && pawns.pushes_blocked ? budget / 4 : budget / 8;
+    const auto remaining_budget = budget - proof_budget;
+    const auto reserved_for_exact = remaining_budget / 4;
+    constexpr std::size_t guided_limit = 8'192;
+    constexpr std::size_t sample_limit = 16'384;
+
+    // In open positions, try the legal walks first. Only reorder them when
+    // the reserved fallback guarantees the same sampling grant as before.
+    const bool sample_first = pawns.pawns_present && !pawns.pushes_blocked &&
+        reserved_for_exact >= guided_limit + 2 * sample_limit;
+    auto early_sample_budget = sample_first ? sample_limit : 0;
+    if (sample_first && sampled_mate(position, repetitions, early_sample_budget)) {
+        return MateReachability::possible;
+    }
     if (explore(position, repetitions, proof_budget, true) == MateReachability::impossible) {
         return MateReachability::impossible;
     }
-    const auto remaining_budget = budget - proof_budget;
-    const auto reserved_for_exact = remaining_budget / 4;
     auto witness_budget = remaining_budget - reserved_for_exact;
     auto counts = repetitions;
     if (shallow_mate(position, counts, 4, witness_budget)) {
@@ -959,7 +970,7 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
         witness_budget -= grant - pawn_budget;
     }
     const auto remaining = reserved_for_exact + witness_budget;
-    auto guided_budget = std::min(remaining / 4, std::size_t{8'192});
+    auto guided_budget = std::min(remaining / 4, guided_limit);
     const auto initial_guided_budget = guided_budget;
     if (sparse_minor_mate(position, repetitions, guided_budget) ||
         crowded_knight_mate(position, repetitions, guided_budget) ||
@@ -968,7 +979,10 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
         return MateReachability::possible;
     }
     const auto deep_budget = remaining - initial_guided_budget + guided_budget;
-    auto sample_budget = std::min(deep_budget / 2, std::size_t{16'384});
+    if (sample_first) {
+        return explore(position, repetitions, deep_budget - (sample_limit - early_sample_budget), false);
+    }
+    auto sample_budget = std::min(deep_budget / 2, sample_limit);
     const auto exact_budget = deep_budget - sample_budget;
     if (sampled_mate(position, repetitions, sample_budget)) {
         return MateReachability::possible;

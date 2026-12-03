@@ -59,9 +59,12 @@ def collect_metrics(output):
     digest = re.search(r"(?m)^SHA-256 ([0-9a-f]{64})$", output)
     if digest:
         metrics["model_sha256"] = digest[1]
-    pilot = re.search(r"(?m)^Bilge self-play pilot: status=(complete|aborted|interrupted) plies=(\d+) reused=(yes|no)$", output)
+    pilot = re.search(r"(?m)^Bilge self-play pilot: status=(complete|aborted|interrupted) plies=(\d+) reused=(yes|no)"
+                      r"(?: seconds=(\d+\.\d+))?$", output)
     if pilot:
         metrics.update(pilot_status=pilot[1], pilot_plies=int(pilot[2]), pilot_reused=pilot[3] == "yes")
+        if pilot[4]:
+            metrics["pilot_seconds"] = float(pilot[4])
     return metrics
 
 
