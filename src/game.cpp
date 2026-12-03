@@ -106,9 +106,11 @@ bool shallow_mate(Position& position, Repetitions& repetitions, unsigned depth, 
 bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t& budget,
     std::uint32_t seed = 0x2f5e'98b1U) {
     std::mt19937 random(seed);
+    const auto start_count = initial.at(start.repetition_key());
     for (unsigned attempt = 0; attempt < 64 && budget != 0; ++attempt) {
         auto position = start;
         auto repetitions = initial;
+        auto count = start_count;
         for (unsigned ply = 0; ply < 512 && budget != 0; ++ply) {
             --budget;
             const auto moves = position.legal_moves();
@@ -118,12 +120,11 @@ bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t
                 }
                 break;
             }
-            if (position.halfmove_clock() >= 150 || repetitions.at(position.repetition_key()) >= 5 ||
-                material_proves_dead(position)) {
+            if (position.halfmove_clock() >= 150 || count >= 5 || material_proves_dead(position)) {
                 break;
             }
             (void)position.make_generated_move(moves[random() % moves.size()]);
-            ++repetitions[position.repetition_key()];
+            count = ++repetitions[position.repetition_key()];
         }
     }
     return false;

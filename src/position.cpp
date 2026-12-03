@@ -505,7 +505,19 @@ bool Position::fixed_pawns_prevent_check() const {
 std::vector<Move> Position::legal_moves() const {
     auto moves = pseudo_moves();
     auto copy = *this;
+    const auto king = kings_[index(turn_)];
+    const bool checked = in_check(turn_);
     std::erase_if(moves, [&](Move move) {
+        const auto file_distance = file_of(move.from) - file_of(king);
+        const auto rank_distance = rank_of(move.from) - rank_of(king);
+        const bool on_king_ray = file_distance == 0 || rank_distance == 0 ||
+            std::abs(file_distance) == std::abs(rank_distance);
+        const bool en_passant = move.to == en_passant_ && board_[move.from].type == PieceType::pawn;
+        // Moving a piece off the king's rays cannot uncover a sliding check.
+        // A king move lies on the ray origin. En passant removes a second piece.
+        if (!checked && !on_king_ray && !en_passant) {
+            return false;
+        }
         const auto undo = copy.make_generated_move(move);
         const bool illegal = copy.in_check(turn_);
         copy.unmake_move(undo);

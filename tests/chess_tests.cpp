@@ -145,6 +145,9 @@ void fen_and_moves() {
         "en passant removes the bypassed pawn");
     const auto pinned_ep = Position::from_fen("k7/8/8/r4pPK/8/8/8/8 w - f6 0 20");
     require(!legal(pinned_ep, "g5f6"), "en passant cannot expose king");
+    const auto diagonal_ep = Position::from_fen("7k/8/2b5/3pP3/8/5K2/8/8 w - d6 0 2");
+    require(legal(diagonal_ep, "e5e6") && !legal(diagonal_ep, "e5d6"),
+        "en passant can expose a diagonal even when the moving pawn is off the king ray");
     require(pinned_ep.repetition_key() ==
         Position::from_fen("k7/8/8/r4pPK/8/8/8/8 w - - 0 20").repetition_key(),
         "illegal EP does not change repetition identity");
