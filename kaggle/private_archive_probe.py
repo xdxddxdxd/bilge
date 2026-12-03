@@ -62,8 +62,8 @@ def publish_manifest(client, relative_path, branch, shard, asset_id):
 
 
 def exercise_private_archive(report, repository, commit, root, shards, check_replay):
-    token = kaggle_secret("BILGE_ARCHIVE_TOKEN")
-    require(token, "Kaggle Secrets içinde BILGE_ARCHIVE_TOKEN eksik")
+    token = kaggle_secret("BILGE_ARCHIVE_TOKEN") or kaggle_secret("GITHUB_TOKEN")
+    require(token, "Kaggle Secrets'a arşive yazma izinli GITHUB_TOKEN veya BILGE_ARCHIVE_TOKEN bağla")
     client = GitHub(repository, token)
     details = client.json("")
     require(details["private"] is True and details["visibility"] == "private", "arşiv hedefi özel bir GitHub deposu olmalı")

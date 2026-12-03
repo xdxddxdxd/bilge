@@ -16,6 +16,6 @@ Not defterinin ilk kod hücresinde `SOURCE_REF` olarak doğrulanacak GitHub dal�
 
 ## Aşama 4 özel arşiv provası
 
-Varsayılan `RUN_ARCHIVE_PROBE = True` yerel sentetik provayı koşturur. Canlı aktarım için `ARCHIVE_REPO` alanına seçilen, ilk commit'i olan özel GitHub deposunun `sahip/depo` adını yazın. Yalnızca o depoya **Contents: Read and write** izni olan `BILGE_ARCHIVE_TOKEN` anahtarını Kaggle Secrets'a ayrıca bağlayın. Prova özel depoya sentetik Release ekleri yükler, SHA-256 özetini indirerek doğrular ve manifest üzerinden kayıtları geri yükler. [GitHub Release ekleri](https://docs.github.com/en/rest/releases/assets)
+Varsayılan `RUN_ARCHIVE_PROBE = True` yerel sentetik provayı koşturur. Canlı aktarım için `ARCHIVE_REPO` alanına seçilen, ilk commit'i olan özel GitHub deposunun `sahip/depo` adını yazın. Mevcut `GITHUB_TOKEN` o depoda **Contents: Read and write** yetkisine sahipse aynı anahtar kullanılır. Varsa arşive yazma izinli ayrı `BILGE_ARCHIVE_TOKEN` önceliklidir. Prova özel depoya sentetik Release ekleri yükler, SHA-256 özetini indirerek doğrular ve manifest üzerinden kayıtları geri yükler. [GitHub Release ekleri](https://docs.github.com/en/rest/releases/assets)
 
-Eğitim, Aşama 1 doğrulaması ve arşiv kurtarma denemesi tamamlandığında başlar. Daha sonra arşiv yazımı için ayrı bir Kaggle Secret tanımlanır. Erişim anahtarları kaynak dosyalarında, veri kayıtlarında veya çıktı günlüklerinde tutulmaz.
+Eğitim, Aşama 1 doğrulaması ve arşiv kurtarma denemesi tamamlandığında başlar. Erişim anahtarları Kaggle Secrets üzerinden okunur.
