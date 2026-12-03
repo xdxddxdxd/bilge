@@ -69,6 +69,9 @@ void incomplete_game() {
     require(timing.components.model <= timing.search && timing.search <= timing.elapsed &&
         timing.components.rules + timing.components.model <= timing.elapsed,
         "the recorded work must fit within the elapsed turn time");
+    const auto& rules = timing.components.rule_breakdown;
+    require(rules.legality + rules.repetition + rules.dead_position <= timing.components.rules,
+        "rule components must fit within the total rule time on an interrupted turn");
 
     const auto uncertain = play_self_game(initial, {}, {}, {1, 1, 0.0, 0});
     require(uncertain.end == SelfPlayEnd::undetermined && !uncertain.final_status &&

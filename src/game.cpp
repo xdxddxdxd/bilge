@@ -1,4 +1,5 @@
 #include "chess/game.hpp"
+#include "timing.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1010,18 +1011,26 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
 Game::Game(Position position)
     : position_(std::move(position)), initial_key_(position_.repetition_key()) {}
 
+std::size_t Game::first_repetition_ply() const {
+    // No future position can restore a captured piece or reverse a pawn move.
+    const auto reversible_plies = std::min<std::uint64_t>(position_.halfmove_clock(), history_.size());
+    return history_.size() - static_cast<std::size_t>(reversible_plies);
+}
+
 std::size_t Game::occurrences(const std::string& key) const {
-    const auto matches = std::count_if(history_.begin(), history_.end(), [&](const Entry& entry) {
-        return entry.key == key;
-    });
-    return static_cast<std::size_t>(matches) + (initial_key_ == key ? 1U : 0U);
+    const auto first = first_repetition_ply();
+    std::size_t matches = first == 0 && initial_key_ == key ? 1 : 0;
+    for (auto ply = std::max(first, std::size_t{1}); ply <= history_.size(); ++ply) {
+        matches += history_[ply - 1].key == key ? 1U : 0U;
+    }
+    return matches;
 }
 
 std::size_t Game::repetition_count() const {
     return occurrences(history_.empty() ? initial_key_ : history_.back().key);
 }
 
-GameStatus Game::status(std::size_t dead_budget, std::size_t witness_retry_budget) const {
+GameStatus Game::status(std::size_t dead_budget, std::size_t witness_retry_budget, RuleTiming* timing) const {
     if (claimed_) {
         const auto reason = *claimed_ == Claim::threefold ? Termination::claimed_threefold :
             Termination::claimed_fifty_moves;
@@ -1029,31 +1038,44 @@ GameStatus Game::status(std::size_t dead_budget, std::size_t witness_retry_budge
     }
 
     const auto turn = position_.turn();
-    if (!position_.has_legal_move()) {
-        if (position_.in_check(turn)) {
+    auto* legality = timing ? &timing->legality : nullptr;
+    if (!detail::measure(legality, [&] { return position_.has_legal_move(); })) {
+        if (detail::measure(legality, [&] { return position_.in_check(turn); })) {
             return {Termination::checkmate, opponent(turn), {}};
         }
         return {Termination::stalemate, std::nullopt, {}};
     }
-    const auto repetitions = repetition_count();
+    auto* repetition = timing ? &timing->repetition : nullptr;
+    const auto repetitions = detail::measure(repetition, [&] { return repetition_count(); });
     if (repetitions >= 5) {
         return {Termination::fivefold_repetition, std::nullopt, {}};
     }
     if (position_.halfmove_clock() >= 150) {
         return {Termination::seventy_five_moves, std::nullopt, {}};
     }
-    if (material_proves_dead(position_)) {
+    auto* dead_position = timing ? &timing->dead_position : nullptr;
+    if (detail::measure(dead_position, [&] { return material_proves_dead(position_); })) {
         return {Termination::dead_position, std::nullopt, {}};
     }
     const DrawClaims claims{repetitions >= 3, position_.halfmove_clock() >= 100};
     if (dead_budget == 0) {
         return {Termination::undetermined, std::nullopt, claims};
     }
-    Repetitions counts{{initial_key_, 1}};
-    for (const auto& entry : history_) {
-        ++counts[entry.key];
-    }
-    switch (classify(position_, counts, dead_budget, witness_retry_budget)) {
+    const auto counts = detail::measure(repetition, [&] {
+        Repetitions result;
+        const auto first = first_repetition_ply();
+        if (first == 0) {
+            result.emplace(initial_key_, 1);
+        }
+        for (auto ply = std::max(first, std::size_t{1}); ply <= history_.size(); ++ply) {
+            ++result[history_[ply - 1].key];
+        }
+        return result;
+    });
+    const auto reachability = detail::measure(dead_position, [&] {
+        return classify(position_, counts, dead_budget, witness_retry_budget);
+    });
+    switch (reachability) {
     case MateReachability::possible:
         return {Termination::ongoing, std::nullopt, claims};
     case MateReachability::impossible:
@@ -1064,26 +1086,29 @@ GameStatus Game::status(std::size_t dead_budget, std::size_t witness_retry_budge
     return {Termination::undetermined, std::nullopt, claims};
 }
 
-DrawClaims Game::prospective_claims(Move intended) const {
+DrawClaims Game::prospective_claims(Move intended, RuleTiming* timing) const {
     auto next = position_;
-    if (!next.make_move(intended)) {
+    if (!detail::measure(timing ? &timing->legality : nullptr, [&] { return next.make_move(intended); })) {
         return {};
     }
-    return {occurrences(next.repetition_key()) >= 2, next.halfmove_clock() >= 100};
+    const auto repetitions = detail::measure(timing ? &timing->repetition : nullptr, [&] {
+        return occurrences(next.repetition_key());
+    });
+    return {repetitions >= 2, next.halfmove_clock() >= 100};
 }
 
-DrawClaims Game::draw_claims_after(Move intended, std::size_t dead_budget) const {
-    const auto before = status(dead_budget);
-    return before.terminal() ? DrawClaims{} : prospective_claims(intended);
+DrawClaims Game::draw_claims_after(Move intended, std::size_t dead_budget, RuleTiming* timing) const {
+    const auto before = status(dead_budget, 0, timing);
+    return before.terminal() ? DrawClaims{} : prospective_claims(intended, timing);
 }
 
 bool Game::claim_draw(Claim claim, std::optional<Move> intended, std::size_t dead_budget,
-    std::size_t witness_retry_budget) {
-    const auto before = status(dead_budget, witness_retry_budget);
+    std::size_t witness_retry_budget, RuleTiming* timing) {
+    const auto before = status(dead_budget, witness_retry_budget, timing);
     if (before.termination != Termination::ongoing) {
         return false;
     }
-    const auto claims = intended ? prospective_claims(*intended) : before.claims;
+    const auto claims = intended ? prospective_claims(*intended, timing) : before.claims;
     if (!(claim == Claim::threefold ? claims.threefold : claims.fifty_moves)) {
         return false;
     }

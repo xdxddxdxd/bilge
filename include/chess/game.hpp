@@ -2,6 +2,7 @@
 
 #include "chess/position.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <optional>
 #include <string_view>
@@ -41,6 +42,14 @@ struct GameStatus {
     }
 };
 
+struct RuleTiming {
+    std::chrono::steady_clock::duration legality{};
+    std::chrono::steady_clock::duration repetition{};
+    std::chrono::steady_clock::duration dead_position{};
+
+    bool operator==(const RuleTiming&) const = default;
+};
+
 class Game {
 public:
     explicit Game(Position position = Position::from_fen());
@@ -49,13 +58,14 @@ public:
     [[nodiscard]] std::size_t ply_count() const { return history_.size(); }
     [[nodiscard]] std::size_t repetition_count() const;
     [[nodiscard]] GameStatus status(std::size_t dead_budget = default_dead_budget,
-        std::size_t witness_retry_budget = 0) const;
+        std::size_t witness_retry_budget = 0, RuleTiming* timing = nullptr) const;
 
     // Prospective claims use a legal intended move without playing it.
     [[nodiscard]] DrawClaims draw_claims_after(
-        Move intended, std::size_t dead_budget = default_dead_budget) const;
+        Move intended, std::size_t dead_budget = default_dead_budget, RuleTiming* timing = nullptr) const;
     [[nodiscard]] bool claim_draw(Claim claim, std::optional<Move> intended = std::nullopt,
-        std::size_t dead_budget = default_dead_budget, std::size_t witness_retry_budget = 0);
+        std::size_t dead_budget = default_dead_budget, std::size_t witness_retry_budget = 0,
+        RuleTiming* timing = nullptr);
 
     // Playing requires a position proven to be ongoing.
     [[nodiscard]] bool play(Move move, std::size_t dead_budget = default_dead_budget);
@@ -70,8 +80,9 @@ private:
         std::string key;
     };
 
+    [[nodiscard]] std::size_t first_repetition_ply() const;
     [[nodiscard]] std::size_t occurrences(const std::string& key) const;
-    [[nodiscard]] DrawClaims prospective_claims(Move intended) const;
+    [[nodiscard]] DrawClaims prospective_claims(Move intended, RuleTiming* timing) const;
     [[nodiscard]] bool apply_move(Move move);
 
     Position position_;

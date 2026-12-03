@@ -37,6 +37,8 @@ struct SearchResult {
 struct SearchTiming {
     std::chrono::steady_clock::duration rules{};
     std::chrono::steady_clock::duration model{};
+    RuleTiming rule_breakdown;
+    std::size_t rule_cache_hits = 0;
 
     bool operator==(const SearchTiming&) const = default;
 };

@@ -205,6 +205,18 @@ void game_rules() {
             require(declared.claim_draw(Claim::threefold) &&
                 declared.status().termination == Termination::claimed_threefold,
                 "a valid third occurrence can be declared");
+            auto reset = game;
+            require(reset.replay(move("e2e4")) && reset.repetition_count() == 1 &&
+                !reset.status(0).claims.threefold, "a pawn move starts a fresh repetition history");
+            for (const auto input : {"g8f6", "g1f3", "f6g8", "f3g1"}) {
+                require(reset.replay(move(input)), "legal repetition moves after a pawn move");
+            }
+            require(reset.repetition_count() == 2, "the position after the pawn move must count");
+            for (unsigned ply = 0; ply < 5; ++ply) {
+                require(reset.undo_move(), "undo the pawn move and its successors");
+            }
+            require(reset.repetition_count() == 3 && reset.status(0).claims.threefold,
+                "undo restores the prior repetition history");
         }
     }
     require(game.status(0).termination == Termination::fivefold_repetition, "fivefold is automatic");

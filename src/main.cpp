@@ -281,7 +281,11 @@ void write_timing(const SelfPlayTiming& timing) {
     std::cout << "{\"elapsed_ns\":" << nanoseconds(timing.elapsed)
               << ",\"search_ns\":" << nanoseconds(timing.search)
               << ",\"rules_ns\":" << nanoseconds(timing.components.rules)
-              << ",\"model_ns\":" << nanoseconds(timing.components.model) << '}';
+              << ",\"model_ns\":" << nanoseconds(timing.components.model)
+              << ",\"legality_ns\":" << nanoseconds(timing.components.rule_breakdown.legality)
+              << ",\"repetition_ns\":" << nanoseconds(timing.components.rule_breakdown.repetition)
+              << ",\"dead_position_ns\":" << nanoseconds(timing.components.rule_breakdown.dead_position)
+              << ",\"rule_cache_hits\":" << timing.components.rule_cache_hits << '}';
 }
 
 int show_self_play(Position position, const Options& options) {

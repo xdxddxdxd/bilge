@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 
 namespace chess {
@@ -23,11 +24,12 @@ std::optional<DrawClaimAction> draw_action(DrawClaims available, std::optional<M
 
 bool can_announce_draw(const Game& game) {
     // The third occurrence needs two cycles of at least four plies each.
-    return game.ply_count() >= 7 || game.position().halfmove_clock() >= 99;
+    const auto halfmove = game.position().halfmove_clock();
+    return halfmove >= 99 || (halfmove >= 7 && game.ply_count() >= 7);
 }
 
 std::optional<DrawClaimAction> find_draw(const Game& game, DrawClaims available,
-    const std::vector<Move>& moves) {
+    const std::vector<Move>& moves, RuleTiming* timing) {
     if (auto claim = draw_action(available, std::nullopt)) {
         return claim;
     }
@@ -36,7 +38,7 @@ std::optional<DrawClaimAction> find_draw(const Game& game, DrawClaims available,
     }
     // The caller already established that the game is ongoing.
     for (const auto move : moves) {
-        if (auto claim = draw_action(game.draw_claims_after(move, 0), move)) {
+        if (auto claim = draw_action(game.draw_claims_after(move, 0, timing), move)) {
             return claim;
         }
     }
@@ -56,6 +58,28 @@ struct Search {
     SearchTiming* timing;
     std::size_t nodes = 0;
     std::optional<std::string> unresolved_fen;
+    std::unordered_map<std::string, GameStatus> verified_statuses;
+
+    GameStatus position_status(const Game& game, std::size_t budget, RuleTiming* rule_timing) {
+        if (budget == 0 || game.position().halfmove_clock() != 0) {
+            return game.status(budget, witness_retry_budget, rule_timing);
+        }
+
+        // At halfmove zero, positions before the last pawn move or capture
+        // cannot recur. The same FEN therefore has the same rule state.
+        auto key = game.position().fen();
+        if (const auto found = verified_statuses.find(key); found != verified_statuses.end()) {
+            if (timing) {
+                ++timing->rule_cache_hits;
+            }
+            return found->second;
+        }
+        const auto status = game.status(budget, witness_retry_budget, rule_timing);
+        if (status.termination != Termination::undetermined) {
+            verified_statuses.emplace(std::move(key), status);
+        }
+        return status;
+    }
 
     NodeResult visit(Game& game, unsigned depth, int alpha, int beta) {
         if (stop.stop_requested()) {
@@ -64,10 +88,11 @@ struct Search {
         ++nodes;
         const bool zero_leaf = depth == 0 && !evaluate;
         auto* rules = timing ? &timing->rules : nullptr;
+        auto* rule_timing = timing ? &timing->rule_breakdown : nullptr;
         // At a zero-valued leaf, a dead position and an ongoing position
         // have the same score. Immediate rules still detect mate and draws.
         const auto status = detail::measure(rules, [&] {
-            return game.status(zero_leaf ? 0 : dead_budget, witness_retry_budget);
+            return position_status(game, zero_leaf ? 0 : dead_budget, rule_timing);
         });
         const auto ply = static_cast<int>(search_depth - depth);
         if (status.winner) {
@@ -90,7 +115,7 @@ struct Search {
             }
             if (score < 0 && (status.claims.threefold || status.claims.fifty_moves ||
                 (can_announce_draw(game) && detail::measure(rules, [&] {
-                    return find_draw(game, status.claims, game.position().legal_moves());
+                    return find_draw(game, status.claims, game.position().legal_moves(), rule_timing);
                 })))) {
                 return {0, std::nullopt};
             }
@@ -98,7 +123,7 @@ struct Search {
         }
 
         const auto moves = game.position().legal_moves();
-        const auto draw = detail::measure(rules, [&] { return find_draw(game, status.claims, moves); });
+        const auto draw = detail::measure(rules, [&] { return find_draw(game, status.claims, moves, rule_timing); });
         NodeResult best{-infinity, std::nullopt};
         if (draw) {
             best = {0, *draw};
@@ -138,7 +163,7 @@ struct Search {
 
 SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget, std::stop_token stop,
     std::size_t witness_retry_budget, SearchTiming* timing) {
-    Search state{evaluate, dead_budget, witness_retry_budget, stop, timing, 0, std::nullopt};
+    Search state{evaluate, dead_budget, witness_retry_budget, stop, timing, 0, std::nullopt, {}};
     auto result = state.visit(game, search_depth, -infinity, infinity);
     if (stop.stop_requested()) {
         return {std::nullopt, std::nullopt, state.nodes, std::nullopt};

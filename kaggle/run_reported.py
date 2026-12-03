@@ -14,6 +14,7 @@ from archive import DRAW_TERMINATIONS, json_bytes, publish_bytes
 from github_storage import GitHub, GitHubError, kaggle_secret
 from run_acceptance import source_commit, verify_source
 from run_phase1 import run_logged
+from self_play_pilot import RULE_TIMING_FIELDS, TIMING_FIELDS
 
 
 SCRIPTS = {
@@ -74,14 +75,19 @@ def collect_metrics(output):
         if termination in terminations:
             metrics[f"{name}_termination"] = termination
     turns = re.findall(r"(?m)^Bilge self-play pilot timing: turn=(\d+) played=(yes|no) "
-                       r"elapsed_ns=(\d+) search_ns=(\d+) rules_ns=(\d+) model_ns=(\d+)$", output)
+                       r"elapsed_ns=(\d+) search_ns=(\d+) rules_ns=(\d+) model_ns=(\d+)"
+                       r"(?: legality_ns=(\d+) repetition_ns=(\d+) dead_position_ns=(\d+) rule_cache_hits=(\d+))?$",
+                       output)
     if turns:
-        fields = ("elapsed_ns", "search_ns", "rules_ns", "model_ns")
-        rows = [dict(zip(fields, map(int, samples)), turn=int(turn), played=played == "yes")
-                for turn, played, *samples in turns]
+        fields = TIMING_FIELDS + RULE_TIMING_FIELDS
+        rows = []
+        for turn, played, *samples in turns:
+            row = {field: int(sample) for field, sample in zip(fields, samples) if sample}
+            rows.append(dict(row, turn=int(turn), played=played == "yes"))
         metrics["pilot_timing"] = {
             "turns": rows,
-            "totals": {field: sum(row[field] for row in rows) for field in fields},
+            "totals": {field: sum(row.get(field, 0) for row in rows) for field in fields
+                       if any(field in row for row in rows)},
         }
     return metrics
 

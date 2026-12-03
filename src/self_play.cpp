@@ -45,8 +45,9 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
             return timing;
         };
         auto* rules = timing ? &timing->components.rules : nullptr;
+        auto* rule_timing = timing ? &timing->components.rule_breakdown : nullptr;
         const auto status = detail::measure(rules, [&] {
-            return game.status(options.dead_budget, options.witness_retry_budget);
+            return game.status(options.dead_budget, options.witness_retry_budget, rule_timing);
         });
         if (status.terminal()) {
             return {SelfPlayEnd::complete, std::move(moves), status, std::nullopt, std::nullopt, finish_timing()};
@@ -86,7 +87,8 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
             }
             if (const auto* claim = std::get_if<DrawClaimAction>(&*result.action)) {
                 const auto claimed = detail::measure(rules, [&] {
-                    return game.claim_draw(claim->claim, claim->intended, options.dead_budget, options.witness_retry_budget);
+                    return game.claim_draw(claim->claim, claim->intended, options.dead_budget,
+                        options.witness_retry_budget, rule_timing);
                 });
                 if (!claimed) {
                     throw std::logic_error("search returned an invalid draw claim");

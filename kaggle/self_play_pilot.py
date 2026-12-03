@@ -18,6 +18,7 @@ from run_phase1 import run_logged, write_line
 PILOT_SEED = 43
 WITNESS_RETRY_BUDGET = 32_768
 TIMING_FIELDS = ("elapsed_ns", "search_ns", "rules_ns", "model_ns")
+RULE_TIMING_FIELDS = ("legality_ns", "repetition_ns", "dead_position_ns", "rule_cache_hits")
 
 
 @dataclass(frozen=True)
@@ -33,14 +34,17 @@ class Pilot:
 
 ENDGAME = Pilot("bilge-self-play-endgame-v1", "endgame", "evaluation_internal",
                 "7k/8/5K2/6Q1/8/8/8/8 b - - 0 1", 12, 20)
-OPENING = Pilot("bilge-self-play-pilot-v6", "pilot", "self_play", INITIAL_FEN, 8, 150, profile_timing=True)
+OPENING = Pilot("bilge-self-play-pilot-v7", "pilot", "self_play", INITIAL_FEN, 16, 300, profile_timing=True)
 
 
 def verify_timing(timing):
     require(isinstance(timing, dict) and all(type(timing.get(field)) is int and timing[field] >= 0
-                                             for field in TIMING_FIELDS), "pilot süre ölçümü eksik veya geçersiz")
+                                             for field in TIMING_FIELDS + RULE_TIMING_FIELDS),
+            "pilot süre ölçümü eksik veya geçersiz")
     elapsed, search, rules, model = (timing[field] for field in TIMING_FIELDS)
     require(model <= search <= elapsed and rules + model <= elapsed, "pilot süre ölçümleri birbiriyle uyuşmuyor")
+    require(sum(timing[field] for field in RULE_TIMING_FIELDS[:-1]) <= rules,
+            "kural denetimi süreleri toplam kural süresini aşıyor")
 
 
 def verify_game(cli, record, run_id, pilot):
@@ -152,7 +156,7 @@ def report_timing(report, record):
     turns = [("yes", move["timing"]) for move in record["moves"]]
     turns.append(("no", record["final_turn_timing"]))
     for index, (played, timing) in enumerate(turns, start=1):
-        values = " ".join(f"{field}={timing[field]}" for field in TIMING_FIELDS)
+        values = " ".join(f"{field}={timing[field]}" for field in TIMING_FIELDS + RULE_TIMING_FIELDS)
         write_line(report, f"Bilge self-play pilot timing: turn={index} played={played} {values}\n")
 
 
