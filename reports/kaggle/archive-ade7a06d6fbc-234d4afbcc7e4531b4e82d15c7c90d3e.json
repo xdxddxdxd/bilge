@@ -1,0 +1,1 @@
+{"archive_probe":"local_simulation","duration_seconds":11.28,"exit_code":0,"metrics":{"ctest_failed":0,"ctest_total":1},"run_id":"234d4afbcc7e4531b4e82d15c7c90d3e","schema_version":1,"source_commit":"ade7a06d6fbcc098b4330ad610d3ea226dda189f","started_at":"2026-12-03T09:33:11.131689+00:00","status":"passed","suite":"archive"}
