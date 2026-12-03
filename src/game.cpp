@@ -102,10 +102,24 @@ bool shallow_mate(Position& position, Repetitions& repetitions, unsigned depth, 
     return false;
 }
 
+enum class WitnessSampling { full_move_list, first_legal_candidate };
+
+bool play_sampled_move(Position& position, std::mt19937& random, WitnessSampling sampling) {
+    if (sampling == WitnessSampling::first_legal_candidate) {
+        return position.make_sampled_move(static_cast<std::uint32_t>(random())).has_value();
+    }
+    const auto moves = position.legal_moves();
+    if (moves.empty()) {
+        return false;
+    }
+    (void)position.make_generated_move(moves[random() % moves.size()]);
+    return true;
+}
+
 // Reproducible legal walks can find witnesses outside the shallow tree.
 // Failure to find a mate here is never used to classify a position as dead.
 bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t& budget,
-    std::uint32_t seed = 0x2f5e'98b1U) {
+    std::uint32_t seed = 0x2f5e'98b1U, WitnessSampling sampling = WitnessSampling::full_move_list) {
     std::mt19937 random(seed);
     const auto start_count = initial.at(start.repetition_key());
     for (unsigned attempt = 0; attempt < 64 && budget != 0; ++attempt) {
@@ -114,17 +128,19 @@ bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t
         auto count = start_count;
         for (unsigned ply = 0; ply < 512 && budget != 0; ++ply) {
             --budget;
-            const auto moves = position.legal_moves();
-            if (moves.empty()) {
+            if (position.halfmove_clock() >= 150 || count >= 5 || material_proves_dead(position)) {
+                // Checkmate on the move reaching a draw limit still has priority.
+                if (position.in_check(position.turn()) && !position.has_legal_move()) {
+                    return true;
+                }
+                break;
+            }
+            if (!play_sampled_move(position, random, sampling)) {
                 if (position.in_check(position.turn())) {
                     return true;
                 }
                 break;
             }
-            if (position.halfmove_clock() >= 150 || count >= 5 || material_proves_dead(position)) {
-                break;
-            }
-            (void)position.make_generated_move(moves[random() % moves.size()]);
             count = ++repetitions[position.repetition_key()];
         }
     }
@@ -951,6 +967,13 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     // the reserved fallback guarantees the same sampling grant as before.
     const bool sample_first = pawns.pawns_present && !pawns.pushes_blocked &&
         reserved_for_exact >= guided_limit + 2 * sample_limit;
+    if (sample_first && witness_retry_budget != 0) {
+        auto quick_budget = std::min(witness_retry_budget, std::size_t{4'096});
+        if (sampled_mate(position, repetitions, quick_budget, 0x7c46'9a23U,
+                WitnessSampling::first_legal_candidate)) {
+            return MateReachability::possible;
+        }
+    }
     auto early_sample_budget = sample_first ? sample_limit : 0;
     if (sample_first && sampled_mate(position, repetitions, early_sample_budget)) {
         return MateReachability::possible;

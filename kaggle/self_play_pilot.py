@@ -34,7 +34,7 @@ class Pilot:
 
 ENDGAME = Pilot("bilge-self-play-endgame-v1", "endgame", "evaluation_internal",
                 "7k/8/5K2/6Q1/8/8/8/8 b - - 0 1", 12, 20)
-OPENING = Pilot("bilge-self-play-pilot-v7", "pilot", "self_play", INITIAL_FEN, 16, 300, profile_timing=True)
+OPENING = Pilot("bilge-self-play-pilot-v8", "pilot", "self_play", INITIAL_FEN, 16, 300, profile_timing=True)
 
 
 def verify_timing(timing):

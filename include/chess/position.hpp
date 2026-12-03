@@ -74,6 +74,8 @@ public:
 
     // Checked entry point for user-provided moves.
     [[nodiscard]] std::optional<Undo> make_move(Move move);
+    // Starting at the selected index, apply the first legal candidate in cyclic order.
+    [[nodiscard]] std::optional<Undo> make_sampled_move(std::uint32_t selection);
     // The move must come from this position's current legal move list.
     [[nodiscard]] Undo make_generated_move(Move move);
     // Undo records belong to this position and must be used in reverse order.

@@ -148,6 +148,13 @@ void fen_and_moves() {
     const auto diagonal_ep = Position::from_fen("7k/8/2b5/3pP3/8/5K2/8/8 w - d6 0 2");
     require(legal(diagonal_ep, "e5e6") && !legal(diagonal_ep, "e5d6"),
         "en passant can expose a diagonal even when the moving pawn is off the king ray");
+    auto sampled = diagonal_ep;
+    for (std::uint32_t selection = 0; selection < 32; ++selection) {
+        const auto undo = sampled.make_sampled_move(selection);
+        require(undo && legal(diagonal_ep, coordinate(undo->move)), "a sampled move must be legal");
+        sampled.unmake_move(*undo);
+        require(sampled == diagonal_ep, "sampling and undo must restore all position fields");
+    }
     require(pinned_ep.repetition_key() ==
         Position::from_fen("k7/8/8/r4pPK/8/8/8/8 w - - 0 20").repetition_key(),
         "illegal EP does not change repetition identity");
@@ -244,6 +251,9 @@ void game_rules() {
     require(mate.play(move("g6g7")), "legal mating move at ply 150");
     require(mate.status().termination == Termination::checkmate && mate.status().winner == Color::white,
         "mate takes precedence over the 75-move rule");
+    auto checkmated = mate.position();
+    require(!checkmated.make_sampled_move(0) && checkmated == mate.position(),
+        "sampling at checkmate must leave the position unchanged");
 
     const Game stalemate(Position::from_fen("7k/5K2/6Q1/8/8/8/8/8 b - - 0 1"));
     require(stalemate.status().termination == Termination::stalemate, "stalemate");

@@ -539,6 +539,26 @@ bool Position::has_legal_move() const {
     return false;
 }
 
+std::optional<Undo> Position::make_sampled_move(std::uint32_t selection) {
+    const auto moves = pseudo_moves();
+    if (moves.empty()) {
+        return std::nullopt;
+    }
+    auto index = selection % moves.size();
+    const auto mover = turn_;
+    for (std::size_t tried = 0; tried < moves.size(); ++tried) {
+        const auto undo = make_generated_move(moves[index]);
+        if (!in_check(mover)) {
+            return undo;
+        }
+        unmake_move(undo);
+        if (++index == moves.size()) {
+            index = 0;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<Undo> Position::make_move(Move move) {
     const auto moves = legal_moves();
     if (std::find(moves.begin(), moves.end(), move) == moves.end()) {
