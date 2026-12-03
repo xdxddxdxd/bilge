@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "source_commit": "4b8f7b33904bc381f3801f7abc839e194764bee8",
+  "suite": "archive",
+  "run_id": "e5b75c8486134a028f9fb1514243dd31",
+  "status": "passed",
+  "exit_code": 0,
+  "archive_probe": "local_simulation",
+  "metrics": {
+    "restored_records": 3,
+    "interruption_retry_passed": true,
+    "duplicate_completed_records": 0,
+    "invalid_schema_rejected": true,
+    "truncated_shard_rejected": true,
+    "sha256_mismatch_rejected": true,
+    "result_conflict_rejected": true
+  },
+  "origin": "shared_kaggle_output"
+}
