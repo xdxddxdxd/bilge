@@ -59,15 +59,20 @@ def collect_metrics(output):
     digest = re.search(r"(?m)^SHA-256 ([0-9a-f]{64})$", output)
     if digest:
         metrics["model_sha256"] = digest[1]
-    pilot = re.search(r"(?m)^Bilge self-play pilot: status=(complete|aborted|interrupted) plies=(\d+) reused=(yes|no)"
-                      r"(?: seconds=(\d+\.\d+))?$", output)
-    if pilot:
-        metrics.update(pilot_status=pilot[1], pilot_plies=int(pilot[2]), pilot_reused=pilot[3] == "yes")
-        if pilot[4]:
-            metrics["pilot_seconds"] = float(pilot[4])
-        termination = re.search(r"(?m)^Self-play pilot kaydı özel arşivden doğrulandı: ([a-z_]+)\.$", output)
-        if termination and termination[1] in DRAW_TERMINATIONS | {"checkmate", "ply_limit", "time_limit", "rule_undetermined"}:
-            metrics["pilot_termination"] = termination[1]
+    terminations = DRAW_TERMINATIONS | {"checkmate", "ply_limit", "time_limit", "rule_undetermined"}
+    pilots = re.findall(r"(?m)^Bilge self-play (pilot|endgame): status=(complete|aborted|interrupted) "
+                        r"plies=(\d+) reused=(yes|no)(?: seconds=(\d+\.\d+))?(?: termination=([a-z_]+))?$", output)
+    for name, status, plies, reused, seconds, termination in pilots:
+        metrics[f"{name}_status"] = status
+        metrics[f"{name}_plies"] = int(plies)
+        metrics[f"{name}_reused"] = reused == "yes"
+        if seconds:
+            metrics[f"{name}_seconds"] = float(seconds)
+        if name == "pilot" and not termination:
+            earlier = re.search(r"(?m)^Self-play pilot kaydı özel arşivden doğrulandı: ([a-z_]+)\.$", output)
+            termination = earlier[1] if earlier else ""
+        if termination in terminations:
+            metrics[f"{name}_termination"] = termination
     return metrics
 
 

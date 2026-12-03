@@ -14,7 +14,7 @@ from archive import (
 from github_storage import GitHubError
 from private_archive_probe import exercise_private_archive
 from run_phase1 import run_logged, verify_results, write_line
-from self_play_pilot import run_pilot
+from self_play_pilot import run_pilots
 
 
 RUN_ID = "2b524dbb-443d-4de8-8ca4-11e131c45182"
@@ -38,7 +38,7 @@ def sample_game(commit, ordinal, attempt, *, complete):
 
 
 def check_replay(cli, record):
-    command = [str(cli), "status", "--fen", record["initial_fen"]]
+    command = [str(cli), "status", "--fen", record["initial_fen"], "--verify-history"]
     if record["moves"]:
         command.extend(["--moves", *(move["uci"] for move in record["moves"])])
     output = subprocess.check_output(command, text=True, encoding="utf-8")
@@ -114,7 +114,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, help="Use an existing chess_cli for a quick local probe")
     parser.add_argument("--archive-repo", help="Private owner/repository for the synthetic GitHub archive probe")
-    parser.add_argument("--pilot", action="store_true", help="Run the first bounded self-play after the archive probe")
+    parser.add_argument("--pilot", action="store_true", help="Run bounded self-play after the archive probe")
     args = parser.parse_args()
     if args.pilot and not args.archive_repo:
         parser.error("--pilot requires a private --archive-repo")
@@ -162,7 +162,7 @@ def main():
                     client, branch = exercise_private_archive(report, args.archive_repo, commit, root, shards,
                                                                lambda record: check_replay(cli, record))
                     if args.pilot:
-                        run_pilot(report, client, branch, cli, commit, root)
+                        run_pilots(report, client, branch, cli, commit, root)
         except (ValueError, OSError, EOFError, subprocess.CalledProcessError, GitHubError) as error:
             write_line(report, f"Aşama 4 arşiv denemesi tamamlanmadı: {error}\n")
             return 1

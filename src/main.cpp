@@ -44,6 +44,7 @@ struct Options {
     std::string_view fen = initial_fen;
     std::size_t dead_budget = default_dead_budget;
     std::size_t witness_retry_budget = 0;
+    bool verify_history = false;
     std::vector<Move> moves;
     std::optional<Move> intended;
     std::optional<std::string_view> model;
@@ -73,6 +74,8 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             options.witness_retry_budget = read_number<std::size_t>(value(), "extra mate-witness budget");
         } else if (arg == "--intended" && command == "status") {
             options.intended = read_move(value());
+        } else if (arg == "--verify-history" && command == "status") {
+            options.verify_history = true;
         } else if (arg == "--model" && (command == "search" || command == "self-play")) {
             options.model = value();
         } else if (arg == "--seed" && command == "self-play") {
@@ -106,13 +109,23 @@ void print_claims(std::string_view prefix, DrawClaims claims) {
 int show_status(Position position, const Options& options) {
     Game game(position);
     for (const auto move : options.moves) {
+        if (options.verify_history) {
+            const auto before = game.status(options.dead_budget, options.witness_retry_budget);
+            if (before.termination == Termination::undetermined) {
+                std::cout << "history=undetermined\nfen=" << game.position().fen() << '\n';
+                return 2;
+            }
+            if (before.terminal()) {
+                throw std::invalid_argument("move after game finished: " + coordinate(move));
+            }
+        }
         if (!game.replay(move)) {
             throw std::invalid_argument("illegal move or game already finished: " + coordinate(move));
         }
     }
     const auto status = game.status(options.dead_budget, options.witness_retry_budget);
     bool uncertain_history = false;
-    if (status.terminal() && !status.winner && game.ply_count() != 0) {
+    if (!options.verify_history && status.terminal() && !status.winner && game.ply_count() != 0) {
         auto before = game;
         (void)before.undo_move();
         const auto previous = before.status(options.dead_budget, options.witness_retry_budget);
@@ -358,7 +371,8 @@ void usage() {
         << "chess_cli perft DEPTH [--fen FEN]\n"
         << "chess_cli legal [--fen FEN]\n"
         << "chess_cli fen [--fen FEN]\n"
-        << "chess_cli status [--fen FEN] [--moves MOVE ...] [--intended MOVE] [--dead-budget N] [--witness-retry N]\n"
+        << "chess_cli status [--fen FEN] [--moves MOVE ...] [--intended MOVE]\n"
+        << "                 [--dead-budget N] [--witness-retry N] [--verify-history]\n"
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
