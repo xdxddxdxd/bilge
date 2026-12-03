@@ -10,7 +10,7 @@ import sys
 import time
 from uuid import uuid4
 
-from archive import json_bytes, publish_bytes
+from archive import DRAW_TERMINATIONS, json_bytes, publish_bytes
 from github_storage import GitHub, GitHubError, kaggle_secret
 from run_acceptance import source_commit, verify_source
 from run_phase1 import run_logged
@@ -65,6 +65,9 @@ def collect_metrics(output):
         metrics.update(pilot_status=pilot[1], pilot_plies=int(pilot[2]), pilot_reused=pilot[3] == "yes")
         if pilot[4]:
             metrics["pilot_seconds"] = float(pilot[4])
+        termination = re.search(r"(?m)^Self-play pilot kaydı özel arşivden doğrulandı: ([a-z_]+)\.$", output)
+        if termination and termination[1] in DRAW_TERMINATIONS | {"checkmate", "ply_limit", "time_limit", "rule_undetermined"}:
+            metrics["pilot_termination"] = termination[1]
     return metrics
 
 

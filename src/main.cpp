@@ -43,6 +43,7 @@ Move read_move(std::string_view text) {
 struct Options {
     std::string_view fen = initial_fen;
     std::size_t dead_budget = default_dead_budget;
+    std::size_t witness_retry_budget = 0;
     std::vector<Move> moves;
     std::optional<Move> intended;
     std::optional<std::string_view> model;
@@ -67,6 +68,9 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
         } else if (arg == "--dead-budget" &&
             (command == "status" || command == "pgn" || command == "search" || command == "self-play")) {
             options.dead_budget = read_number<std::size_t>(value(), "dead-position budget");
+        } else if (arg == "--witness-retry" &&
+            (command == "status" || command == "search" || command == "self-play")) {
+            options.witness_retry_budget = read_number<std::size_t>(value(), "extra mate-witness budget");
         } else if (arg == "--intended" && command == "status") {
             options.intended = read_move(value());
         } else if (arg == "--model" && (command == "search" || command == "self-play")) {
@@ -106,12 +110,12 @@ int show_status(Position position, const Options& options) {
             throw std::invalid_argument("illegal move or game already finished: " + coordinate(move));
         }
     }
-    const auto status = game.status(options.dead_budget);
+    const auto status = game.status(options.dead_budget, options.witness_retry_budget);
     bool uncertain_history = false;
     if (status.terminal() && !status.winner && game.ply_count() != 0) {
         auto before = game;
         (void)before.undo_move();
-        const auto previous = before.status(options.dead_budget);
+        const auto previous = before.status(options.dead_budget, options.witness_retry_budget);
         uncertain_history = previous.termination == Termination::undetermined;
     }
     std::optional<DrawClaims> intended_claims;
@@ -214,7 +218,7 @@ int model_command(int argc, char** argv) {
 int show_search(Position position, const Options& options) {
     Game game(position);
     for (const auto move : options.moves) {
-        const auto status = game.status(options.dead_budget);
+        const auto status = game.status(options.dead_budget, options.witness_retry_budget);
         if (status.termination == Termination::undetermined) {
             std::cout << "search=undetermined\nfen=" << game.position().fen() << '\n';
             return 2;
@@ -230,7 +234,7 @@ int show_search(Position position, const Options& options) {
         model = read_model(*options.model);
         evaluate = [&model](const Position& leaf) { return model->search_score(leaf); };
     }
-    const auto result = search(game, evaluate, options.dead_budget);
+    const auto result = search(game, evaluate, options.dead_budget, {}, options.witness_retry_budget);
     std::cout << "depth=" << search_depth << '\n';
     std::cout << "nodes=" << result.nodes << '\n';
     if (!result.score) {
@@ -273,7 +277,8 @@ int show_self_play(Position position, const Options& options) {
     });
     const auto epsilon = static_cast<double>(options.exploration_percent) / 100.0;
     const auto result = play_self_game(std::move(position), evaluate, evaluate,
-        {options.seed, options.max_plies, epsilon, options.dead_budget}, timelimit.get_token());
+        {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget},
+        timelimit.get_token());
     timer.request_stop();
 
     std::cout << "{\"status\":\"";
@@ -294,6 +299,9 @@ int show_self_play(Position position, const Options& options) {
             std::cout << ",\"intended\":\"" << coordinate(*result.claim->intended) << '"';
         }
         std::cout << '}';
+    }
+    if (result.unresolved_fen) {
+        std::cout << ",\"unresolved_fen\":" << std::quoted(*result.unresolved_fen);
     }
     std::cout << ",\"moves\":[";
     for (std::size_t index = 0; index < result.moves.size(); ++index) {
@@ -350,11 +358,12 @@ void usage() {
         << "chess_cli perft DEPTH [--fen FEN]\n"
         << "chess_cli legal [--fen FEN]\n"
         << "chess_cli fen [--fen FEN]\n"
-        << "chess_cli status [--fen FEN] [--moves MOVE ...] [--intended MOVE] [--dead-budget N]\n"
-        << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--model FILE]\n"
+        << "chess_cli status [--fen FEN] [--moves MOVE ...] [--intended MOVE] [--dead-budget N] [--witness-retry N]\n"
+        << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
-        << "chess_cli self-play --model FILE [--fen FEN] [--seed N] [--max-plies N] [--seconds N] [--exploration-percent N]\n"
+        << "chess_cli self-play --model FILE [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
+        << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N]\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
 }
 

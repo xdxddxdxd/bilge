@@ -18,6 +18,7 @@ struct SelfPlayOptions {
     std::size_t max_plies;
     double epsilon;
     std::size_t dead_budget = default_dead_budget;
+    std::size_t witness_retry_budget = 0;
 };
 
 struct SelfPlayMove {

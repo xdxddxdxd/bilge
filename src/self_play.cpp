@@ -35,7 +35,7 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
     std::mt19937_64 random(options.seed);
     std::vector<SelfPlayMove> moves;
     for (;;) {
-        const auto status = game.status(options.dead_budget);
+        const auto status = game.status(options.dead_budget, options.witness_retry_budget);
         if (status.terminal()) {
             return {SelfPlayEnd::complete, std::move(moves), status, std::nullopt, std::nullopt};
         }
@@ -56,7 +56,7 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
             move = explore_move(game.position(), random);
         } else {
             const auto& evaluate = game.position().turn() == Color::white ? white : black;
-            const auto result = search(game, evaluate, options.dead_budget, stop);
+            const auto result = search(game, evaluate, options.dead_budget, stop, options.witness_retry_budget);
             if (stop.stop_requested()) {
                 return {SelfPlayEnd::interrupted, std::move(moves), std::nullopt, std::nullopt, std::nullopt};
             }
@@ -67,7 +67,7 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
                 throw std::logic_error("search returned no action for an ongoing game");
             }
             if (const auto* claim = std::get_if<DrawClaimAction>(&*result.action)) {
-                if (!game.claim_draw(claim->claim, claim->intended, options.dead_budget)) {
+                if (!game.claim_draw(claim->claim, claim->intended, options.dead_budget, options.witness_retry_budget)) {
                     throw std::logic_error("search returned an invalid draw claim");
                 }
                 return {SelfPlayEnd::complete, std::move(moves), game.status(0), *claim, std::nullopt};

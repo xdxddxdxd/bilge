@@ -103,8 +103,9 @@ bool shallow_mate(Position& position, Repetitions& repetitions, unsigned depth, 
 
 // Reproducible legal walks can find witnesses outside the shallow tree.
 // Failure to find a mate here is never used to classify a position as dead.
-bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t& budget) {
-    std::mt19937 random(0x2f5e'98b1U);
+bool sampled_mate(const Position& start, const Repetitions& initial, std::size_t& budget,
+    std::uint32_t seed = 0x2f5e'98b1U) {
+    std::mt19937 random(seed);
     for (unsigned attempt = 0; attempt < 64 && budget != 0; ++attempt) {
         auto position = start;
         auto repetitions = initial;
@@ -930,7 +931,8 @@ PawnStructure inspect_pawns(const Position& position) {
     return structure;
 }
 
-MateReachability classify(Position position, const Repetitions& repetitions, std::size_t budget) {
+MateReachability classify(Position position, const Repetitions& repetitions, std::size_t budget,
+    std::size_t witness_retry_budget) {
     const auto pawns = inspect_pawns(position);
     if (pawns.pawns_present && pawns.pushes_blocked && position.fixed_pawns_prevent_check()) {
         return MateReachability::impossible;
@@ -978,16 +980,28 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
         small_endgame_mate(position, repetitions, guided_budget)) {
         return MateReachability::possible;
     }
-    const auto deep_budget = remaining - initial_guided_budget + guided_budget;
+    auto exact_budget = remaining - initial_guided_budget + guided_budget;
     if (sample_first) {
-        return explore(position, repetitions, deep_budget - (sample_limit - early_sample_budget), false);
+        exact_budget -= sample_limit - early_sample_budget;
+    } else {
+        const auto grant = std::min(exact_budget / 2, sample_limit);
+        auto sample_budget = grant;
+        if (sampled_mate(position, repetitions, sample_budget)) {
+            return MateReachability::possible;
+        }
+        exact_budget -= grant - sample_budget;
     }
-    auto sample_budget = std::min(deep_budget / 2, sample_limit);
-    const auto exact_budget = deep_budget - sample_budget;
-    if (sampled_mate(position, repetitions, sample_budget)) {
-        return MateReachability::possible;
+    // The optional walks look for a legal mate with different paths. They
+    // leave the exact proof's budget intact when they find no witness.
+    if (witness_retry_budget != 0) {
+        auto first = witness_retry_budget / 2;
+        auto second = witness_retry_budget - first;
+        if (sampled_mate(position, repetitions, first, 0x89c3'17d2U) ||
+            sampled_mate(position, repetitions, second, 0xb766'4a09U)) {
+            return MateReachability::possible;
+        }
     }
-    return explore(position, repetitions, exact_budget + sample_budget, false);
+    return explore(position, repetitions, exact_budget, false);
 }
 
 } // namespace
@@ -1006,7 +1020,7 @@ std::size_t Game::repetition_count() const {
     return occurrences(history_.empty() ? initial_key_ : history_.back().key);
 }
 
-GameStatus Game::status(std::size_t dead_budget) const {
+GameStatus Game::status(std::size_t dead_budget, std::size_t witness_retry_budget) const {
     if (claimed_) {
         const auto reason = *claimed_ == Claim::threefold ? Termination::claimed_threefold :
             Termination::claimed_fifty_moves;
@@ -1038,7 +1052,7 @@ GameStatus Game::status(std::size_t dead_budget) const {
     for (const auto& entry : history_) {
         ++counts[entry.key];
     }
-    switch (classify(position_, counts, dead_budget)) {
+    switch (classify(position_, counts, dead_budget, witness_retry_budget)) {
     case MateReachability::possible:
         return {Termination::ongoing, std::nullopt, claims};
     case MateReachability::impossible:
@@ -1062,8 +1076,9 @@ DrawClaims Game::draw_claims_after(Move intended, std::size_t dead_budget) const
     return before.terminal() ? DrawClaims{} : prospective_claims(intended);
 }
 
-bool Game::claim_draw(Claim claim, std::optional<Move> intended, std::size_t dead_budget) {
-    const auto before = status(dead_budget);
+bool Game::claim_draw(Claim claim, std::optional<Move> intended, std::size_t dead_budget,
+    std::size_t witness_retry_budget) {
+    const auto before = status(dead_budget, witness_retry_budget);
     if (before.termination != Termination::ongoing) {
         return false;
     }

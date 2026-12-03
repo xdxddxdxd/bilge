@@ -37,6 +37,6 @@ struct SearchResult {
 // score or action and includes the FEN of the first inconclusive node. A
 // stopped search also has no score or action and leaves the FEN empty.
 [[nodiscard]] SearchResult search(Game game, const Evaluator& evaluate = {},
-    std::size_t dead_budget = default_dead_budget, std::stop_token stop = {});
+    std::size_t dead_budget = default_dead_budget, std::stop_token stop = {}, std::size_t witness_retry_budget = 0);
 
 } // namespace chess

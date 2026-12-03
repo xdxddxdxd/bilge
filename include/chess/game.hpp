@@ -48,13 +48,14 @@ public:
     [[nodiscard]] const Position& position() const { return position_; }
     [[nodiscard]] std::size_t ply_count() const { return history_.size(); }
     [[nodiscard]] std::size_t repetition_count() const;
-    [[nodiscard]] GameStatus status(std::size_t dead_budget = default_dead_budget) const;
+    [[nodiscard]] GameStatus status(std::size_t dead_budget = default_dead_budget,
+        std::size_t witness_retry_budget = 0) const;
 
     // Prospective claims use a legal intended move without playing it.
     [[nodiscard]] DrawClaims draw_claims_after(
         Move intended, std::size_t dead_budget = default_dead_budget) const;
     [[nodiscard]] bool claim_draw(Claim claim, std::optional<Move> intended = std::nullopt,
-        std::size_t dead_budget = default_dead_budget);
+        std::size_t dead_budget = default_dead_budget, std::size_t witness_retry_budget = 0);
 
     // Playing requires a position proven to be ongoing.
     [[nodiscard]] bool play(Move move, std::size_t dead_budget = default_dead_budget);

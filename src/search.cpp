@@ -50,6 +50,7 @@ struct NodeResult {
 struct Search {
     const Evaluator& evaluate;
     std::size_t dead_budget;
+    std::size_t witness_retry_budget;
     std::stop_token stop;
     std::size_t nodes = 0;
     std::optional<std::string> unresolved_fen;
@@ -62,7 +63,7 @@ struct Search {
         const bool zero_leaf = depth == 0 && !evaluate;
         // At a zero-valued leaf, a dead position and an ongoing position
         // have the same score. Immediate rules still detect mate and draws.
-        const auto status = game.status(zero_leaf ? 0 : dead_budget);
+        const auto status = game.status(zero_leaf ? 0 : dead_budget, witness_retry_budget);
         const auto ply = static_cast<int>(search_depth - depth);
         if (status.winner) {
             return {-search_mate_score + ply, std::nullopt};
@@ -126,8 +127,9 @@ struct Search {
 
 } // namespace
 
-SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget, std::stop_token stop) {
-    Search state{evaluate, dead_budget, stop, 0, std::nullopt};
+SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget, std::stop_token stop,
+    std::size_t witness_retry_budget) {
+    Search state{evaluate, dead_budget, witness_retry_budget, stop, 0, std::nullopt};
     auto result = state.visit(game, search_depth, -infinity, infinity);
     if (stop.stop_requested()) {
         return {std::nullopt, std::nullopt, state.nodes, std::nullopt};

@@ -14,11 +14,12 @@ from private_archive_probe import attach_asset, attach_remote, release_for
 from run_phase1 import run_logged, write_line
 
 
-PILOT_TAG = "bilge-self-play-pilot-v2"
+PILOT_TAG = "bilge-self-play-pilot-v3"
 PILOT_MANIFEST = f"self-play/{PILOT_TAG}/game.json"
 PLY_LIMIT = 4
 TIME_LIMIT = 60
 PILOT_SEED = 43
+WITNESS_RETRY_BUDGET = 32_768
 
 
 def verify_game(cli, record, run_id):
@@ -27,7 +28,10 @@ def verify_game(cli, record, run_id):
             and record["partition"] == "self_play", "kayıt ilk self-play provasına ait değil")
     require(record["initial_fen"] == INITIAL_FEN and record["seed"] == str(PILOT_SEED)
             and record["ply_count"] <= PLY_LIMIT, "arşivdeki pilot ayarları beklenen koşuyla uyuşmuyor")
-    command = [str(cli), "status", "--fen", record["initial_fen"]]
+    require(record.get("witness_retry_budget") == WITNESS_RETRY_BUDGET,
+            "arşivdeki pilotun ek mat arama bütçesi uyuşmuyor")
+    command = [str(cli), "status", "--fen", record["initial_fen"],
+               "--witness-retry", str(WITNESS_RETRY_BUDGET)]
     if record["moves"]:
         command.extend(["--moves", *(move["uci"] for move in record["moves"])])
     claim = record.get("draw_claim")
@@ -60,12 +64,14 @@ def create_game(cli, model_file, model_id, commit, run_id):
     output = subprocess.check_output([
         str(cli), "self-play", "--model", str(model_file), "--seed", str(PILOT_SEED),
         "--max-plies", str(PLY_LIMIT), "--seconds", str(TIME_LIMIT), "--exploration-percent", "10",
+        "--witness-retry", str(WITNESS_RETRY_BUDGET),
     ], text=True, encoding="utf-8")
     game = json.loads(output)
     return {
         **game, "type": "game", "schema_version": 1,
         "run_id": run_id, "game_id": f"{run_id}:1:0", "ordinal": 1, "attempt": 0,
         "partition": "self_play", "engine_commit": commit,
+        "witness_retry_budget": WITNESS_RETRY_BUDGET,
         "started_at": started, "ended_at": datetime.now(timezone.utc).isoformat(),
         "seed": str(PILOT_SEED), "initial_fen": INITIAL_FEN, "ply_count": len(game["moves"]),
         "players": {color: {"model_id": model_id, "search": {"algorithm": "alphabeta", "depth": 3}}
@@ -116,7 +122,7 @@ def run_pilot(report, client, branch, cli, commit, root):
     record = restore_pilot(client, branch, cli, run_id)
     reused = record is not None
     if record is None:
-        release = release_for(client, PILOT_TAG, branch, name="Bilge ilk kısa self-play",
+        release = release_for(client, PILOT_TAG, branch, name="Bilge kısa self-play pilotu v3",
                               body="Tek kaynak kaydı ve sıfır eğitim adımlı başlangıç modeli.")
         model_file = root / "pilot-model.bwdl"
         run_logged(report, [str(cli), "model", "init", "1", str(model_file)])
@@ -129,7 +135,7 @@ def run_pilot(report, client, branch, cli, commit, root):
 
         recovered = recover_attachment(client, release)
         if recovered is None:
-            write_line(report, f"İlk self-play denemesi en çok {PLY_LIMIT} yarım hamle ve {TIME_LIMIT} saniye.\n")
+            write_line(report, f"Self-play pilotu en çok {PLY_LIMIT} yarım hamle ve {TIME_LIMIT} saniye.\n")
             record = create_game(cli, model_file, model_id, commit, run_id)
             shard = encode_shard([record])
         else:

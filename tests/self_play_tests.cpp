@@ -78,6 +78,22 @@ void incomplete_game() {
     require(rejected, "invalid exploration probability must be rejected");
 }
 
+void retry_mate_witness() {
+    constexpr std::size_t retry_budget = 32'768;
+    Game opening;
+    for (const auto move : {"h2h4", "g7g5", "e2e4"}) {
+        require(opening.replay(*parse_coordinate(move)), "pilot opening move must be legal");
+    }
+    require(opening.status(1).termination == Termination::undetermined,
+        "a small initial budget must leave the pilot opening inconclusive");
+    require(opening.status(1, retry_budget).termination == Termination::ongoing,
+        "an additional legal mate witness must resolve the pilot opening");
+
+    const Game dead(Position::from_fen("7k/8/8/8/8/8/8/K7 w - - 0 1"));
+    require(dead.status(1, retry_budget).termination == Termination::dead_position,
+        "an additional mate search must preserve proven dead positions");
+}
+
 } // namespace
 
 int main() {
@@ -85,6 +101,7 @@ int main() {
         mate_and_exploration();
         intended_draw();
         incomplete_game();
+        retry_mate_witness();
         std::cout << "Synthetic self-play checks passed\n";
         return 0;
     } catch (const std::exception& error) {
