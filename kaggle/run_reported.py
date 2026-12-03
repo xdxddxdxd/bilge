@@ -24,11 +24,13 @@ REPORT_REPO = "xdxddxdxd/bilge"
 REPORT_BRANCH = "test-results"
 
 
-def commands_for(source, suite, archive_repo):
+def commands_for(source, suite, archive_repo, pilot):
     if suite in SCRIPTS:
         command = [sys.executable, "-B", str(source / "kaggle" / SCRIPTS[suite])]
         if archive_repo:
             command.extend(["--archive-repo", archive_repo])
+        if pilot:
+            command.append("--pilot")
         return [command]
     build = source.parent / "engine-build"
     jobs = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
@@ -57,6 +59,9 @@ def collect_metrics(output):
     digest = re.search(r"(?m)^SHA-256 ([0-9a-f]{64})$", output)
     if digest:
         metrics["model_sha256"] = digest[1]
+    pilot = re.search(r"(?m)^Bilge self-play pilot: status=(complete|aborted|interrupted) plies=(\d+) reused=(yes|no)$", output)
+    if pilot:
+        metrics.update(pilot_status=pilot[1], pilot_plies=int(pilot[2]), pilot_reused=pilot[3] == "yes")
     return metrics
 
 
@@ -65,9 +70,11 @@ def main():
     parser.add_argument("suite", choices=(*SCRIPTS, "quick"))
     parser.add_argument("--github", action="store_true", help="Publish the sanitized report to the test-results branch")
     parser.add_argument("--archive-repo", help="Explicit private repository for the archive probe")
+    parser.add_argument("--no-pilot", action="store_true", help="Only verify the archive without running the self-play pilot")
     args = parser.parse_args()
     if args.archive_repo and args.suite != "archive":
         parser.error("--archive-repo is only available for the archive suite")
+    pilot = bool(args.archive_repo) and not args.no_pilot
 
     source = Path(__file__).resolve().parents[1]
     commit = source_commit(source)
@@ -81,7 +88,7 @@ def main():
     with local_log.open("w", encoding="utf-8") as log:
         try:
             verify_source(source, commit)
-            for command in commands_for(source, args.suite, args.archive_repo):
+            for command in commands_for(source, args.suite, args.archive_repo, pilot):
                 output.append(run_logged(log, command))
             verify_source(source, commit)
         except subprocess.CalledProcessError as error:

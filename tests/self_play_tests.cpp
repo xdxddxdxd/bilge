@@ -62,7 +62,7 @@ void incomplete_game() {
     };
     const auto interrupted = play_self_game(initial, {}, black, {1, 2, 0.0}, stop.get_token());
     require(interrupted.end == SelfPlayEnd::interrupted && !interrupted.final_status &&
-        interrupted.moves.empty() && evaluations > 0, "an interrupted search must leave its action unapplied");
+        interrupted.moves.empty() && evaluations == 1, "an interrupted search must stop visiting leaves without playing its action");
 
     const auto uncertain = play_self_game(initial, {}, {}, {1, 1, 0.0, 0});
     require(uncertain.end == SelfPlayEnd::undetermined && !uncertain.final_status &&

@@ -1,17 +1,22 @@
 #include "chess/model.hpp"
 #include "chess/notation.hpp"
 #include "chess/search.hpp"
+#include "chess/self_play.hpp"
 
 #include <charconv>
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <mutex>
 #include <random>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -41,6 +46,10 @@ struct Options {
     std::vector<Move> moves;
     std::optional<Move> intended;
     std::optional<std::string_view> model;
+    std::uint64_t seed = 1;
+    std::size_t max_plies = 4;
+    unsigned seconds = 60;
+    unsigned exploration_percent = 10;
 };
 
 Options parse_options(int argc, char** argv, int first, std::string_view command) {
@@ -56,12 +65,20 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
         if (arg == "--fen" && command != "pgn") {
             options.fen = value();
         } else if (arg == "--dead-budget" &&
-            (command == "status" || command == "pgn" || command == "search")) {
+            (command == "status" || command == "pgn" || command == "search" || command == "self-play")) {
             options.dead_budget = read_number<std::size_t>(value(), "dead-position budget");
         } else if (arg == "--intended" && command == "status") {
             options.intended = read_move(value());
-        } else if (arg == "--model" && command == "search") {
+        } else if (arg == "--model" && (command == "search" || command == "self-play")) {
             options.model = value();
+        } else if (arg == "--seed" && command == "self-play") {
+            options.seed = read_number<std::uint64_t>(value(), "seed");
+        } else if (arg == "--max-plies" && command == "self-play") {
+            options.max_plies = read_number<std::size_t>(value(), "maximum ply count");
+        } else if (arg == "--seconds" && command == "self-play") {
+            options.seconds = read_number<unsigned>(value(), "time limit");
+        } else if (arg == "--exploration-percent" && command == "self-play") {
+            options.exploration_percent = read_number<unsigned>(value(), "exploration percentage");
         } else if (arg == "--moves" && (command == "status" || command == "search")) {
             const auto previous = options.moves.size();
             while (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
@@ -237,6 +254,64 @@ int show_search(Position position, const Options& options) {
     return 0;
 }
 
+int show_self_play(Position position, const Options& options) {
+    if (!options.model || options.max_plies == 0 || options.seconds == 0 || options.exploration_percent > 100) {
+        throw std::invalid_argument("self-play requires a model, positive limits, and 0 to 100 percent exploration");
+    }
+    const auto model = read_model(*options.model);
+    const Evaluator evaluate = [&model](const Position& leaf) { return model.search_score(leaf); };
+    std::stop_source timelimit;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(options.seconds);
+    std::jthread timer([&](std::stop_token stop) {
+        std::mutex mutex;
+        std::unique_lock guard(mutex);
+        std::condition_variable_any condition;
+        condition.wait_until(guard, stop, deadline, [] { return false; });
+        if (!stop.stop_requested()) {
+            timelimit.request_stop();
+        }
+    });
+    const auto epsilon = static_cast<double>(options.exploration_percent) / 100.0;
+    const auto result = play_self_game(std::move(position), evaluate, evaluate,
+        {options.seed, options.max_plies, epsilon, options.dead_budget}, timelimit.get_token());
+    timer.request_stop();
+
+    std::cout << "{\"status\":\"";
+    if (result.final_status) {
+        const auto& status = *result.final_status;
+        std::cout << "complete\",\"termination\":\"" << termination_name(status.termination) << "\",\"result\":\""
+                  << (status.winner ? (*status.winner == Color::white ? "1-0" : "0-1") : "1/2-1/2") << '\"';
+    } else if (result.end == SelfPlayEnd::interrupted) {
+        std::cout << "interrupted\",\"termination\":\"time_limit\",\"result\":null";
+    } else {
+        std::cout << "aborted\",\"termination\":\"" << (result.end == SelfPlayEnd::ply_limit ? "ply_limit" : "rule_undetermined")
+                  << "\",\"result\":null";
+    }
+    if (result.claim) {
+        std::cout << ",\"draw_claim\":{\"kind\":\""
+                  << (result.claim->claim == Claim::threefold ? "threefold" : "fifty_moves") << '"';
+        if (result.claim->intended) {
+            std::cout << ",\"intended\":\"" << coordinate(*result.claim->intended) << '"';
+        }
+        std::cout << '}';
+    }
+    std::cout << ",\"moves\":[";
+    for (std::size_t index = 0; index < result.moves.size(); ++index) {
+        const auto& move = result.moves[index];
+        if (index != 0) {
+            std::cout << ',';
+        }
+        std::cout << "{\"uci\":\"" << coordinate(move.move) << "\",\"exploration\":{\"policy\":\"epsilon_greedy\",\"epsilon\":"
+                  << epsilon << ",\"explored\":" << (move.explored ? "true" : "false") << '}';
+        if (move.search_nodes) {
+            std::cout << ",\"search\":{\"depth\":" << search_depth << ",\"nodes\":" << *move.search_nodes << '}';
+        }
+        std::cout << '}';
+    }
+    std::cout << "]}\n";
+    return 0;
+}
+
 int pgn_command(std::string_view action, const char* path, std::size_t budget) {
     if (action != "validate" && action != "normalize") {
         throw std::invalid_argument("PGN command must be validate or normalize");
@@ -279,6 +354,7 @@ void usage() {
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--model FILE]\n"
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
+        << "chess_cli self-play --model FILE [--fen FEN] [--seed N] [--max-plies N] [--seconds N] [--exploration-percent N]\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
 }
 
@@ -317,6 +393,9 @@ int main(int argc, char** argv) {
         }
         if (command == "search") {
             return show_search(position, options);
+        }
+        if (command == "self-play") {
+            return show_self_play(position, options);
         }
         if (command == "legal") {
             for (const auto move : position.legal_moves()) {

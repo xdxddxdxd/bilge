@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <variant>
 
@@ -33,8 +34,9 @@ struct SearchResult {
 };
 
 // The copied game retains repetition history. An unresolved result has no
-// score or action and includes the FEN of the first inconclusive node.
+// score or action and includes the FEN of the first inconclusive node. A
+// stopped search also has no score or action and leaves the FEN empty.
 [[nodiscard]] SearchResult search(Game game, const Evaluator& evaluate = {},
-    std::size_t dead_budget = default_dead_budget);
+    std::size_t dead_budget = default_dead_budget, std::stop_token stop = {});
 
 } // namespace chess

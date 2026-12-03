@@ -13,6 +13,7 @@ from uuid import UUID
 
 
 PARTITIONS = {"self_play", "evaluation_internal", "evaluation_external"}
+INITIAL_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 DRAW_TERMINATIONS = {
     "stalemate", "dead_position", "fivefold_repetition", "seventy_five_moves",
     "claimed_threefold", "claimed_fifty_moves",
@@ -126,13 +127,17 @@ def encode_shard(records):
 def decode_shard(data, metadata):
     require(metadata.get("sha256") == hashlib.sha256(data).hexdigest(), "shard SHA-256 mismatch")
     require(metadata.get("byte_count") == len(data), "shard size mismatch")
-    content = gzip.decompress(data)
-    require(content.endswith(b"\n"), "shard contains a partial record")
-    records = [json.loads(line.decode("utf-8")) for line in content[:-1].split(b"\n")]
+    records = read_shard_records(data)
     for key, expected in shard_metadata(records, data).items():
         require(key in metadata and type(metadata[key]) is type(expected) and metadata[key] == expected,
                 f"shard metadata mismatch: {key}")
     return records
+
+
+def read_shard_records(data):
+    content = gzip.decompress(data)
+    require(content.endswith(b"\n"), "shard contains a partial record")
+    return [json.loads(line.decode("utf-8")) for line in content[:-1].split(b"\n")]
 
 
 def publish_bytes(path, content):

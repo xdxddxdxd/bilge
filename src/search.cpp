@@ -42,10 +42,14 @@ struct NodeResult {
 struct Search {
     const Evaluator& evaluate;
     std::size_t dead_budget;
+    std::stop_token stop;
     std::size_t nodes = 0;
     std::optional<std::string> unresolved_fen;
 
     NodeResult visit(Game& game, unsigned depth, int alpha, int beta) {
+        if (stop.stop_requested()) {
+            return {};
+        }
         ++nodes;
         const bool zero_leaf = depth == 0 && !evaluate;
         // At a zero-valued leaf, a dead position and an ongoing position
@@ -110,9 +114,12 @@ struct Search {
 
 } // namespace
 
-SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget) {
-    Search state{evaluate, dead_budget, 0, std::nullopt};
+SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget, std::stop_token stop) {
+    Search state{evaluate, dead_budget, stop, 0, std::nullopt};
     auto result = state.visit(game, search_depth, -infinity, infinity);
+    if (stop.stop_requested()) {
+        return {std::nullopt, std::nullopt, state.nodes, std::nullopt};
+    }
     return {result.score, std::move(result.action), state.nodes, std::move(state.unresolved_fen)};
 }
 

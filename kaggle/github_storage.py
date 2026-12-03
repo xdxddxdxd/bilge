@@ -96,14 +96,14 @@ class GitHub:
                     raise
                 time.sleep(2**attempt)
 
-    def upload_asset(self, upload_url, name, content):
+    def upload_asset(self, upload_url, name, content, *, content_type="application/gzip"):
         url = upload_url.split("{", 1)[0]
         target = urlsplit(url)
         if target.scheme != "https" or target.netloc != "uploads.github.com" or not target.path.lower().startswith(
             f"/repos/{self.repository}/releases/"
         ) or not target.path.endswith("/assets") or target.query or target.fragment:
             raise ValueError("GitHub geçersiz bir Release yükleme adresi döndürdü")
-        headers = {**self.headers, "Content-Type": "application/gzip", "Accept": "application/vnd.github+json"}
+        headers = {**self.headers, "Content-Type": content_type, "Accept": "application/vnd.github+json"}
         request = Request(url + "?" + urlencode({"name": name}), data=content, headers=headers, method="POST")
         return json.loads(self._request(request))
 

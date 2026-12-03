@@ -56,7 +56,7 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
             move = explore_move(game.position(), random);
         } else {
             const auto& evaluate = game.position().turn() == Color::white ? white : black;
-            const auto result = search(game, evaluate, options.dead_budget);
+            const auto result = search(game, evaluate, options.dead_budget, stop);
             if (stop.stop_requested()) {
                 return {SelfPlayEnd::interrupted, std::move(moves), std::nullopt, std::nullopt, std::nullopt};
             }
