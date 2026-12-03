@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "source_commit": "c28b5ec5f714f3fdfcc6ad7e400998a0c17c5c5a",
+  "suite": "acceptance",
+  "status": "passed",
+  "duration_seconds": 147.77,
+  "exit_code": 0,
+  "metrics": {
+    "ctest_total": 13,
+    "ctest_failed": 0,
+    "positions_checked": 287371,
+    "legal_moves_compared": 11284723,
+    "child_states_and_undos_checked": 260416,
+    "model_sha256": "3ff5b0a50a8f1168ee6974dfe7ec3dec9e6b24f481b283178cbf824a3af3b369"
+  },
+  "origin": "shared_kaggle_output"
+}
