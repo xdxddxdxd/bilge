@@ -106,9 +106,9 @@ def main():
     print(f"Kaggle test özeti {path}", flush=True)
 
     if args.github:
-        token = kaggle_secret("BILGE_REPORT_TOKEN")
+        token = kaggle_secret("BILGE_REPORT_TOKEN") or kaggle_secret("GITHUB_TOKEN")
         if not token:
-            print("GitHub raporu bekliyor. Kaggle Secrets içinde BILGE_REPORT_TOKEN eksik.", flush=True)
+            print("GitHub raporu bekliyor. Yazma izinli GITHUB_TOKEN veya BILGE_REPORT_TOKEN anahtarını bağla.", flush=True)
             return exit_code
         remote = f"reports/kaggle/{title}.json"
         try:
