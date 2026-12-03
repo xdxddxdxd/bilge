@@ -1,4 +1,5 @@
 #include "chess/self_play.hpp"
+#include "timing.hpp"
 
 #include <cmath>
 #include <random>
@@ -35,18 +36,30 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
     std::mt19937_64 random(options.seed);
     std::vector<SelfPlayMove> moves;
     for (;;) {
-        const auto status = game.status(options.dead_budget, options.witness_retry_budget);
+        const auto started = options.profile_timing ? detail::Clock::now() : detail::Clock::time_point{};
+        auto timing = options.profile_timing ? std::optional{SelfPlayTiming{}} : std::nullopt;
+        const auto finish_timing = [&] {
+            if (timing) {
+                timing->elapsed = detail::Clock::now() - started;
+            }
+            return timing;
+        };
+        auto* rules = timing ? &timing->components.rules : nullptr;
+        const auto status = detail::measure(rules, [&] {
+            return game.status(options.dead_budget, options.witness_retry_budget);
+        });
         if (status.terminal()) {
-            return {SelfPlayEnd::complete, std::move(moves), status, std::nullopt, std::nullopt};
+            return {SelfPlayEnd::complete, std::move(moves), status, std::nullopt, std::nullopt, finish_timing()};
         }
         if (stop.stop_requested()) {
-            return {SelfPlayEnd::interrupted, std::move(moves), std::nullopt, std::nullopt, std::nullopt};
+            return {SelfPlayEnd::interrupted, std::move(moves), std::nullopt, std::nullopt, std::nullopt, finish_timing()};
         }
         if (status.termination == Termination::undetermined) {
-            return {SelfPlayEnd::undetermined, std::move(moves), std::nullopt, std::nullopt, game.position().fen()};
+            return {SelfPlayEnd::undetermined, std::move(moves), std::nullopt, std::nullopt, game.position().fen(),
+                finish_timing()};
         }
         if (moves.size() == options.max_plies) {
-            return {SelfPlayEnd::ply_limit, std::move(moves), std::nullopt, std::nullopt, std::nullopt};
+            return {SelfPlayEnd::ply_limit, std::move(moves), std::nullopt, std::nullopt, std::nullopt, finish_timing()};
         }
 
         const bool explore = static_cast<double>(random() >> 11) * 0x1p-53 < options.epsilon;
@@ -56,21 +69,29 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
             move = explore_move(game.position(), random);
         } else {
             const auto& evaluate = game.position().turn() == Color::white ? white : black;
-            const auto result = search(game, evaluate, options.dead_budget, stop, options.witness_retry_budget);
+            const auto result = detail::measure(timing ? &timing->search : nullptr, [&] {
+                return search(game, evaluate, options.dead_budget, stop, options.witness_retry_budget,
+                    timing ? &timing->components : nullptr);
+            });
             if (stop.stop_requested()) {
-                return {SelfPlayEnd::interrupted, std::move(moves), std::nullopt, std::nullopt, std::nullopt};
+                return {SelfPlayEnd::interrupted, std::move(moves), std::nullopt, std::nullopt, std::nullopt,
+                    finish_timing()};
             }
             if (!result.score) {
-                return {SelfPlayEnd::undetermined, std::move(moves), std::nullopt, std::nullopt, result.unresolved_fen};
+                return {SelfPlayEnd::undetermined, std::move(moves), std::nullopt, std::nullopt, result.unresolved_fen,
+                    finish_timing()};
             }
             if (!result.action) {
                 throw std::logic_error("search returned no action for an ongoing game");
             }
             if (const auto* claim = std::get_if<DrawClaimAction>(&*result.action)) {
-                if (!game.claim_draw(claim->claim, claim->intended, options.dead_budget, options.witness_retry_budget)) {
+                const auto claimed = detail::measure(rules, [&] {
+                    return game.claim_draw(claim->claim, claim->intended, options.dead_budget, options.witness_retry_budget);
+                });
+                if (!claimed) {
                     throw std::logic_error("search returned an invalid draw claim");
                 }
-                return {SelfPlayEnd::complete, std::move(moves), game.status(0), *claim, std::nullopt};
+                return {SelfPlayEnd::complete, std::move(moves), game.status(0), *claim, std::nullopt, finish_timing()};
             }
             move = std::get<Move>(*result.action);
             search_nodes = result.nodes;
@@ -80,7 +101,7 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
         if (!game.replay(move)) {
             throw std::logic_error("self-play could not apply its selected move");
         }
-        moves.push_back({move, explore, search_nodes});
+        moves.push_back({move, explore, search_nodes, finish_timing()});
     }
 }
 

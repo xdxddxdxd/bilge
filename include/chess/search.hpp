@@ -2,6 +2,7 @@
 
 #include "chess/game.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -33,10 +34,19 @@ struct SearchResult {
     std::optional<std::string> unresolved_fen;
 };
 
+struct SearchTiming {
+    std::chrono::steady_clock::duration rules{};
+    std::chrono::steady_clock::duration model{};
+
+    bool operator==(const SearchTiming&) const = default;
+};
+
 // The copied game retains repetition history. An unresolved result has no
 // score or action and includes the FEN of the first inconclusive node. A
 // stopped search also has no score or action and leaves the FEN empty.
+// If provided, timing accumulates checks and evaluator work, even on a stop.
 [[nodiscard]] SearchResult search(Game game, const Evaluator& evaluate = {},
-    std::size_t dead_budget = default_dead_budget, std::stop_token stop = {}, std::size_t witness_retry_budget = 0);
+    std::size_t dead_budget = default_dead_budget, std::stop_token stop = {}, std::size_t witness_retry_budget = 0,
+    SearchTiming* timing = nullptr);
 
 } // namespace chess

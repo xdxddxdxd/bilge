@@ -17,6 +17,7 @@ from run_phase1 import run_logged, write_line
 
 PILOT_SEED = 43
 WITNESS_RETRY_BUDGET = 32_768
+TIMING_FIELDS = ("elapsed_ns", "search_ns", "rules_ns", "model_ns")
 
 
 @dataclass(frozen=True)
@@ -27,11 +28,19 @@ class Pilot:
     initial_fen: str
     ply_limit: int
     time_limit: int
+    profile_timing: bool = False
 
 
 ENDGAME = Pilot("bilge-self-play-endgame-v1", "endgame", "evaluation_internal",
                 "7k/8/5K2/6Q1/8/8/8/8 b - - 0 1", 12, 20)
-OPENING = Pilot("bilge-self-play-pilot-v4", "pilot", "self_play", INITIAL_FEN, 8, 150)
+OPENING = Pilot("bilge-self-play-pilot-v5", "pilot", "self_play", INITIAL_FEN, 8, 150, profile_timing=True)
+
+
+def verify_timing(timing):
+    require(isinstance(timing, dict) and all(type(timing.get(field)) is int and timing[field] >= 0
+                                             for field in TIMING_FIELDS), "pilot süre ölçümü eksik veya geçersiz")
+    elapsed, search, rules, model = (timing[field] for field in TIMING_FIELDS)
+    require(model <= search <= elapsed and rules + model <= elapsed, "pilot süre ölçümleri birbiriyle uyuşmuyor")
 
 
 def verify_game(cli, record, run_id, pilot):
@@ -44,6 +53,10 @@ def verify_game(cli, record, run_id, pilot):
             "arşivdeki pilot ayarları beklenen koşuyla uyuşmuyor")
     require(record.get("witness_retry_budget") == WITNESS_RETRY_BUDGET,
             "arşivdeki pilotun ek mat arama bütçesi uyuşmuyor")
+    if pilot.profile_timing:
+        for move in record["moves"]:
+            verify_timing(move.get("timing"))
+        verify_timing(record.get("final_turn_timing"))
     command = [str(cli), "status", "--fen", record["initial_fen"], "--verify-history",
                "--witness-retry", str(WITNESS_RETRY_BUDGET)]
     if record["moves"]:
@@ -76,12 +89,14 @@ def verify_game(cli, record, run_id, pilot):
 
 def create_game(cli, model_file, model_id, commit, run_id, pilot):
     started = datetime.now(timezone.utc).isoformat()
-    output = subprocess.check_output([
+    command = [
         str(cli), "self-play", "--model", str(model_file), "--seed", str(PILOT_SEED), "--fen", pilot.initial_fen,
         "--max-plies", str(pilot.ply_limit), "--seconds", str(pilot.time_limit), "--exploration-percent", "10",
         "--witness-retry", str(WITNESS_RETRY_BUDGET),
-    ], text=True, encoding="utf-8")
-    game = json.loads(output)
+    ]
+    if pilot.profile_timing:
+        command.append("--profile-timing")
+    game = json.loads(subprocess.check_output(command, text=True, encoding="utf-8"))
     return {
         **game, "type": "game", "schema_version": 1,
         "run_id": run_id, "game_id": f"{run_id}:1:0", "ordinal": 1, "attempt": 0,
@@ -133,6 +148,14 @@ def recover_attachment(client, release):
     return shard, records[0]
 
 
+def report_timing(report, record):
+    turns = [("yes", move["timing"]) for move in record["moves"]]
+    turns.append(("no", record["final_turn_timing"]))
+    for index, (played, timing) in enumerate(turns, start=1):
+        values = " ".join(f"{field}={timing[field]}" for field in TIMING_FIELDS)
+        write_line(report, f"Bilge self-play pilot timing: turn={index} played={played} {values}\n")
+
+
 def run_pilot(report, client, branch, cli, commit, root, pilot):
     run_id = str(uuid5(NAMESPACE_URL, f"https://github.com/{client.repository}/{pilot.tag}"))
     path = f"{pilot.partition.replace('_', '-')}/{pilot.tag}/game.json"
@@ -177,6 +200,8 @@ def run_pilot(report, client, branch, cli, commit, root, pilot):
     elapsed = (timestamp(record["ended_at"]) - timestamp(record["started_at"])).total_seconds()
     write_line(report, f"Bilge self-play {pilot.report_name}: status={record['status']} plies={record['ply_count']} "
                f"reused={reuse} seconds={elapsed:.2f} termination={record['termination']}\n")
+    if pilot.profile_timing:
+        report_timing(report, record)
     return record
 
 

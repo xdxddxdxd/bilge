@@ -60,9 +60,15 @@ void incomplete_game() {
         stop.request_stop();
         return 0;
     };
-    const auto interrupted = play_self_game(initial, {}, black, {1, 2, 0.0}, stop.get_token());
+    const auto interrupted = play_self_game(initial, {}, black,
+        {1, 2, 0.0, default_dead_budget, 0, true}, stop.get_token());
     require(interrupted.end == SelfPlayEnd::interrupted && !interrupted.final_status &&
         interrupted.moves.empty() && evaluations == 1, "an interrupted search must stop visiting leaves without playing its action");
+    require(interrupted.final_turn_timing.has_value(), "an interrupted search must keep the final turn timing");
+    const auto& timing = *interrupted.final_turn_timing;
+    require(timing.components.model <= timing.search && timing.search <= timing.elapsed &&
+        timing.components.rules + timing.components.model <= timing.elapsed,
+        "the recorded work must fit within the elapsed turn time");
 
     const auto uncertain = play_self_game(initial, {}, {}, {1, 1, 0.0, 0});
     require(uncertain.end == SelfPlayEnd::undetermined && !uncertain.final_status &&

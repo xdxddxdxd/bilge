@@ -52,6 +52,7 @@ struct Options {
     std::size_t max_plies = 4;
     unsigned seconds = 60;
     unsigned exploration_percent = 10;
+    bool profile_timing = false;
 };
 
 Options parse_options(int argc, char** argv, int first, std::string_view command) {
@@ -86,6 +87,8 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             options.seconds = read_number<unsigned>(value(), "time limit");
         } else if (arg == "--exploration-percent" && command == "self-play") {
             options.exploration_percent = read_number<unsigned>(value(), "exploration percentage");
+        } else if (arg == "--profile-timing" && command == "self-play") {
+            options.profile_timing = true;
         } else if (arg == "--moves" && (command == "status" || command == "search")) {
             const auto previous = options.moves.size();
             while (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
@@ -271,6 +274,16 @@ int show_search(Position position, const Options& options) {
     return 0;
 }
 
+void write_timing(const SelfPlayTiming& timing) {
+    const auto nanoseconds = [](auto duration) {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count();
+    };
+    std::cout << "{\"elapsed_ns\":" << nanoseconds(timing.elapsed)
+              << ",\"search_ns\":" << nanoseconds(timing.search)
+              << ",\"rules_ns\":" << nanoseconds(timing.components.rules)
+              << ",\"model_ns\":" << nanoseconds(timing.components.model) << '}';
+}
+
 int show_self_play(Position position, const Options& options) {
     if (!options.model || options.max_plies == 0 || options.seconds == 0 || options.exploration_percent > 100) {
         throw std::invalid_argument("self-play requires a model, positive limits, and 0 to 100 percent exploration");
@@ -290,7 +303,8 @@ int show_self_play(Position position, const Options& options) {
     });
     const auto epsilon = static_cast<double>(options.exploration_percent) / 100.0;
     const auto result = play_self_game(std::move(position), evaluate, evaluate,
-        {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget},
+        {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget,
+            options.profile_timing},
         timelimit.get_token());
     timer.request_stop();
 
@@ -316,6 +330,10 @@ int show_self_play(Position position, const Options& options) {
     if (result.unresolved_fen) {
         std::cout << ",\"unresolved_fen\":" << std::quoted(*result.unresolved_fen);
     }
+    if (result.final_turn_timing) {
+        std::cout << ",\"final_turn_timing\":";
+        write_timing(*result.final_turn_timing);
+    }
     std::cout << ",\"moves\":[";
     for (std::size_t index = 0; index < result.moves.size(); ++index) {
         const auto& move = result.moves[index];
@@ -326,6 +344,10 @@ int show_self_play(Position position, const Options& options) {
                   << epsilon << ",\"explored\":" << (move.explored ? "true" : "false") << '}';
         if (move.search_nodes) {
             std::cout << ",\"search\":{\"depth\":" << search_depth << ",\"nodes\":" << *move.search_nodes << '}';
+        }
+        if (move.timing) {
+            std::cout << ",\"timing\":";
+            write_timing(*move.timing);
         }
         std::cout << '}';
     }
@@ -377,7 +399,7 @@ void usage() {
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
         << "chess_cli self-play --model FILE [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
-        << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N]\n"
+        << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N] [--profile-timing]\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
 }
 

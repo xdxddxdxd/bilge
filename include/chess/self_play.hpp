@@ -19,12 +19,22 @@ struct SelfPlayOptions {
     double epsilon;
     std::size_t dead_budget = default_dead_budget;
     std::size_t witness_retry_budget = 0;
+    bool profile_timing = false;
+};
+
+struct SelfPlayTiming {
+    std::chrono::steady_clock::duration elapsed{};
+    std::chrono::steady_clock::duration search{};
+    SearchTiming components;
+
+    bool operator==(const SelfPlayTiming&) const = default;
 };
 
 struct SelfPlayMove {
     Move move;
     bool explored;
     std::optional<std::size_t> search_nodes;
+    std::optional<SelfPlayTiming> timing;
     bool operator==(const SelfPlayMove&) const = default;
 };
 
@@ -34,6 +44,7 @@ struct SelfPlayResult {
     std::optional<GameStatus> final_status;
     std::optional<DrawClaimAction> claim;
     std::optional<std::string> unresolved_fen;
+    std::optional<SelfPlayTiming> final_turn_timing;
 };
 
 // Stop requests are handled between half-moves. Only complete games have a final status.

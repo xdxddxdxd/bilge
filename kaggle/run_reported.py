@@ -73,6 +73,16 @@ def collect_metrics(output):
             termination = earlier[1] if earlier else ""
         if termination in terminations:
             metrics[f"{name}_termination"] = termination
+    turns = re.findall(r"(?m)^Bilge self-play pilot timing: turn=(\d+) played=(yes|no) "
+                       r"elapsed_ns=(\d+) search_ns=(\d+) rules_ns=(\d+) model_ns=(\d+)$", output)
+    if turns:
+        fields = ("elapsed_ns", "search_ns", "rules_ns", "model_ns")
+        rows = [dict(zip(fields, map(int, samples)), turn=int(turn), played=played == "yes")
+                for turn, played, *samples in turns]
+        metrics["pilot_timing"] = {
+            "turns": rows,
+            "totals": {field: sum(row[field] for row in rows) for field in fields},
+        }
     return metrics
 
 
