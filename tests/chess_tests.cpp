@@ -299,6 +299,16 @@ void game_rules() {
     require(pawn_after_deadline.status().termination == Termination::dead_position,
         "the automatic draw comes before the pawn can move");
 
+    const Game capture_with_pawn(Position::from_fen("8/8/8/1r6/K7/p7/1k6/8 w - - 11 180"));
+    const Game capture_without_pawn(Position::from_fen("8/8/8/1r6/K7/8/1k6/8 w - - 11 180"));
+    const std::vector only_capture{move("a4b5")};
+    require(capture_with_pawn.position().legal_moves() == only_capture &&
+        capture_without_pawn.position().legal_moves() == only_capture, "both fixtures force the rook capture");
+    require(capture_with_pawn.status().termination == Termination::ongoing,
+        "a pawn can still promote after the forced rook capture");
+    require(capture_without_pawn.status().termination == Termination::dead_position,
+        "a forced capture leaving bare kings proves the original position dead");
+
     const auto promotion_endings = {
         "k7/8/8/8/8/8/7P/7K b - - 0 1",
         "k7/p7/8/8/8/8/8/7K w - - 0 1",

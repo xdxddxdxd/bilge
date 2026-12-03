@@ -953,6 +953,25 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     if (pawns.pawns_present && pawns.pushes_blocked && position.fixed_pawns_prevent_check()) {
         return MateReachability::impossible;
     }
+    const auto endgame = small_endgame(position);
+    if (endgame) {
+        const auto moves = position.legal_moves();
+        if (moves.size() == 1 && position.is_capture(moves.front())) {
+            // Every possible mate must follow this capture. It resets the
+            // clock and makes all preceding positions unreachable.
+            (void)position.make_generated_move(moves.front());
+            if (!position.has_legal_move()) {
+                return position.in_check(position.turn()) ? MateReachability::possible : MateReachability::impossible;
+            }
+            if (material_proves_dead(position)) {
+                return MateReachability::impossible;
+            }
+            if (budget <= 1) {
+                return MateReachability::undetermined;
+            }
+            return classify(position, {{position.repetition_key(), 1}}, budget - 1, witness_retry_budget);
+        }
+    }
     // A locked pawn structure can leave a larger closed graph when a minor
     // piece can still move. Let the relaxed proof use more of the same budget.
     const auto proof_budget = pawns.pawns_present && pawns.pushes_blocked ? budget / 4 : budget / 8;
@@ -972,7 +991,6 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
             return MateReachability::possible;
         }
     }
-    const auto endgame = small_endgame(position);
     // The exact reserve guarantees a full guided grant at the later stage.
     // Try it earlier for the larger pawn and major-piece endgames.
     const bool guide_first = endgame && endgame->pieces[4].square != no_square &&
