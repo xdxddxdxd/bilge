@@ -1,178 +1,323 @@
-"""Continue one standard-start game using immutable, verified checkpoints."""
+"""Produce independent self-play games with immutable, recoverable checkpoints."""
 
+from collections import Counter
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
+from gzip import BadGzipFile
+import hashlib
 import json
 import re
 from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, uuid5
+import zlib
 
-from archive import decode_shard, encode_shard, json_bytes, require, timestamp, validate_game
-from private_archive_probe import attach_remote, release_for
+from archive import GameShard, decode_shard, encode_shard, json_bytes, read_shard_records, require, shard_metadata, timestamp
+from github_storage import GitHubError
+from private_archive_probe import attach_asset, release_for
 from run_phase1 import write_line
-from self_play_pilot import (
-    OPENING, PILOT_SEED, WITNESS_RETRY_BUDGET, play_segment, prepare_model, report_timing,
-    restore_pilot, verify_model, verify_replay, verify_timing,
-)
+from self_play_pilot import OPENING, play_segment, prepare_model, verify_model, verify_replay, verify_timing
 
 
-SESSION_TAG = "bilge-self-play-session-v1"
-SESSION_PATH = f"self-play/{SESSION_TAG}"
+@dataclass(frozen=True)
+class BatchProfile:
+    games: int = 3
+    base_seed: int = 43
+    segment_plies: int = 16
+    segment_seconds: int = 45
+    dead_budget: int = 250_000
+    witness_retry_budget: int = 65_536
+
+    def validate(self):
+        require(self.games > 0 and 0 <= self.base_seed <= 2**64 - self.games,
+                "maç sayısı ve tohumlar geçerli bir 64 bit aralık oluşturmalı")
+        require(self.segment_plies > 0 and self.segment_seconds > 0, "parça sınırları pozitif olmalı")
+        require(self.dead_budget > 0 and self.witness_retry_budget >= 0, "kural bütçeleri geçersiz")
 
 
-def run_id_for(client, tag):
-    return str(uuid5(NAMESPACE_URL, f"https://github.com/{client.repository}/{tag}"))
+@dataclass(frozen=True)
+class Job:
+    tag: str
+    run_id: str
+    ordinal: int
+    commit: str
+    profile: BatchProfile
+
+    @property
+    def seed(self):
+        return self.profile.base_seed + self.ordinal - 1
+
+    @property
+    def path(self):
+        return f"self-play/{self.tag}/games/{self.ordinal:06d}"
+
+    @property
+    def release_tag(self):
+        return f"{self.tag}-g{self.ordinal:06d}"
+
+    def checkpoint_path(self, number):
+        return f"{self.path}/checkpoints/{number:06d}.json"
 
 
-def checkpoint_path(number):
-    return f"{SESSION_PATH}/checkpoints/{number:06d}.json"
+def read_manifest(client, branch, path):
+    raw = client.read_file(path, branch)
+    if raw is None:
+        return None
+    data = json.loads(raw)
+    require(isinstance(data, dict), "uzak manifest bir JSON nesnesi olmalı")
+    return data
 
 
-def latest_number(client, branch):
-    entries = client.json(f"/contents/{SESSION_PATH}/checkpoints?{urlencode({'ref': branch})}", missing_ok=True)
-    numbers = sorted(int(entry["name"][:-5]) for entry in entries or ()
-                     if re.fullmatch(r"[0-9]{6}\.json", entry["name"]))
-    require(all(number == index for index, number in enumerate(numbers, 1)),
-            "self-play devam kayıtlarının sırası bozuk")
-    return len(numbers)
+def write_manifest(client, branch, path, data, message):
+    try:
+        client.write_file_once(path, branch, json_bytes(data), message)
+    except ValueError:
+        # A concurrent writer may have published the immutable slot first.
+        if client.read_file(path, branch) is None:
+            raise
+    stored = read_manifest(client, branch, path)
+    require(isinstance(stored, dict), "uzak manifest geri yüklenemedi")
+    return stored
 
 
-def verify_record(cli, record, model, run_id):
-    validate_game(record)
-    require(record["run_id"] == run_id and record["ordinal"] == 1 and record["attempt"] == 0
+def load_model(report, client, branch, tag, run_id, settings, cli, root):
+    path = f"self-play/{tag}/config.json"
+    config = read_manifest(client, branch, path)
+    model_file = root / f"{tag}.bwdl"
+    identity = {"type": "self_play_batch", "schema_version": 1, "run_id": run_id, "settings": settings}
+    if config is None:
+        release = release_for(client, tag, branch, name=tag, body="Bilge self-play serisinin başlangıç modeli.")
+        model = prepare_model(report, client, release, cli, model_file)
+        config = write_manifest(client, branch, path, {**identity, "model": model}, "Record Bilge self-play batch")
+    model = config.get("model")
+    require(isinstance(model, dict) and config == {**identity, "model": model},
+            "self-play serisinin kayıtlı ayarları farklı")
+    model_file.write_bytes(verify_model(client, model))
+    return model_file, model
+
+
+def verify_record(cli, record, model, job, number):
+    expected_players = {color: {"model_id": model["model_id"], "search": {"algorithm": "alphabeta", "depth": 3}}
+                        for color in ("white", "black")}
+    require(record["run_id"] == job.run_id and record["ordinal"] == job.ordinal and record["attempt"] == 0
+            and record["checkpoint_number"] == number and record["engine_commit"] == job.commit
             and record["partition"] == OPENING.partition and record["initial_fen"] == OPENING.initial_fen
-            and record["seed"] == str(PILOT_SEED) and record["witness_retry_budget"] == WITNESS_RETRY_BUDGET
-            and all(player["model_id"] == model["model_id"] for player in record["players"].values()),
-            "devam kaydı başka bir maça veya modele ait")
+            and record["seed"] == str(job.seed) and record["players"] == expected_players
+            and record["dead_budget"] == job.profile.dead_budget
+            and record["witness_retry_budget"] == job.profile.witness_retry_budget,
+            "devam kaydı başka bir maça veya üretim ayarlarına ait")
+    parent = record["parent_sha256"]
+    require(isinstance(parent, str) and re.fullmatch(r"start|[0-9a-f]{64}", parent),
+            "devam kaydının üst parça özeti geçersiz")
     for move in record["moves"]:
         verify_timing(move.get("timing"))
     verify_timing(record.get("final_turn_timing"))
     through = 0
     for segment in record["segments"]:
-        require(segment["from_ply"] == through and through <= segment["through_ply"] <= record["ply_count"]
+        require(type(segment["through_ply"]) is int and segment["from_ply"] == through
+                and through <= segment["through_ply"] <= record["ply_count"]
+                and segment["through_ply"] - through <= job.profile.segment_plies
                 and timestamp(segment["started_at"]) <= timestamp(segment["ended_at"]),
                 "devam kaydının hamle veya zaman aralıkları uyuşmuyor")
         through = segment["through_ply"]
-    require(record["segments"] and through == record["ply_count"], "devam kaydının son parçası eksik")
+    require(record["segments"] and through == record["ply_count"]
+            and record["segments"][-1]["termination"] == record["termination"],
+            "devam kaydının son parçası eksik veya farklı")
     verify_replay(cli, record)
 
 
-def restore_checkpoint(client, branch, cli, number, run_id):
-    raw = client.read_file(checkpoint_path(number), branch)
-    require(raw is not None, "devam kaydı geri yüklenemedi")
-    manifest = json.loads(raw)
-    require(manifest["type"] == "self_play_checkpoint" and manifest["number"] == number,
-            "devam kaydı kimliği uyuşmuyor")
+def read_checkpoint(client, cli, manifest, job, number, model):
+    require(manifest["type"] == "self_play_checkpoint" and manifest["number"] == number
+            and manifest["model"] == model, "devam kaydı manifesti uyuşmuyor")
     shard = manifest["shard"]
     records = decode_shard(client.download_asset(shard["asset_id"]), shard)
     require(len(records) == 1, "devam kaydı bir maç içermeli")
-    verify_record(cli, records[0], manifest["model"], run_id)
-    return records[0], manifest
-
-
-def segment_metadata(record, first_ply, started_at, ended_at):
-    return {"engine_commit": record["engine_commit"], "from_ply": first_ply, "through_ply": record["ply_count"],
-            "started_at": started_at, "ended_at": ended_at, "termination": record["termination"]}
-
-
-def extend_game(cli, model_file, model, commit, run_id, previous):
-    history = previous["moves"] if previous else []
-    started = datetime.now(timezone.utc).isoformat()
-    segment = play_segment(cli, model_file, OPENING, history)
-    ended = datetime.now(timezone.utc).isoformat()
-    record = {
-        **segment, "type": "game", "schema_version": 1, "run_id": run_id,
-        "game_id": f"{run_id}:1:0", "ordinal": 1, "attempt": 0, "partition": OPENING.partition,
-        "engine_commit": commit, "initial_fen": OPENING.initial_fen, "seed": str(PILOT_SEED),
-        "started_at": previous["started_at"] if previous else started, "ended_at": ended,
-        "moves": [*history, *segment["moves"]], "ply_count": len(history) + len(segment["moves"]),
-        "witness_retry_budget": WITNESS_RETRY_BUDGET,
-        "players": {color: {"model_id": model["model_id"], "search": {"algorithm": "alphabeta", "depth": 3}}
-                    for color in ("white", "black")},
-    }
-    segments = previous.get("segments") if previous else []
-    if segments is None:
-        segments = [segment_metadata(previous, 0, previous["started_at"], previous["ended_at"])]
-    record["segments"] = [*segments, segment_metadata(record, len(history), started, ended)]
+    record = records[0]
+    verify_record(cli, record, model, job, number)
     return record
 
 
-def publish_checkpoint(client, branch, cli, release, number, record, model):
-    shard = encode_shard([record])
-    asset_id = attach_remote(client, release, shard)
-    manifest = {"type": "self_play_checkpoint", "number": number, "model": model,
-                "shard": {**shard.metadata, "asset_id": asset_id,
-                          "verified_at": datetime.now(timezone.utc).isoformat()}}
-    path = checkpoint_path(number)
-    try:
-        client.write_file_once(path, branch, json_bytes(manifest), "Record Bilge self-play checkpoint")
-    except ValueError:
-        if client.read_file(path, branch) is None:
-            raise
-    return restore_checkpoint(client, branch, cli, number, record["run_id"])
+def checkpoint_numbers(client, branch, job):
+    query = urlencode({"ref": branch})
+    entries = client.json(f"/contents/{job.path}/checkpoints?{query}", missing_ok=True)
+    require(entries is None or isinstance(entries, list) and len(entries) < 1000,
+            "devam kaydı dizininin tamamı listelenemedi")
+    return sorted(int(entry["name"][:-5]) for entry in entries or ()
+                  if re.fullmatch(r"[0-9]{6}\.json", entry["name"]))
 
 
-def stop_reason(record, commit):
-    if record is None:
-        return None
-    if record["status"] == "complete":
-        return "complete"
-    if record["termination"] == "rule_undetermined" and record["engine_commit"] == commit:
-        return "rule_undetermined"
+def restore_latest(report, client, branch, cli, job, model):
+    numbers = checkpoint_numbers(client, branch, job)
+    next_number = numbers[-1] + 1 if numbers else 1
+    for number in reversed(numbers):
+        try:
+            manifest = read_manifest(client, branch, job.checkpoint_path(number))
+            require(manifest is not None, "devam kaydı eksik")
+            return read_checkpoint(client, cli, manifest, job, number, model), manifest, next_number
+        except GitHubError as error:
+            if error.status not in (404, 410):
+                raise
+        except (ValueError, TypeError, KeyError, BadGzipFile, EOFError, zlib.error):
+            pass
+        write_line(report, f"Maç {job.ordinal} devam kaydı {number} geçersiz. Önceki kayıt aranıyor.\n")
+    require(not numbers, f"Maç {job.ordinal} için geçerli bir devam kaydı bulunamadı")
+    return None, None, next_number
+
+
+def check_extension(record, previous, parent):
+    require(record["parent_sha256"] == parent, "devam kaydı başka bir üst parçaya ait")
+    moves = previous["moves"] if previous else []
+    segments = previous["segments"] if previous else []
+    require(record["moves"][:len(moves)] == moves and record["segments"][:-1] == segments,
+            "devam kaydının geçmişi üst parçayla uyuşmuyor")
+
+
+def extend_game(cli, model_file, model, job, number, previous, parent):
+    history = previous["moves"] if previous else []
+    started = datetime.now(timezone.utc).isoformat()
+    pilot = replace(OPENING, ply_limit=job.profile.segment_plies, time_limit=job.profile.segment_seconds)
+    segment = play_segment(cli, model_file, pilot, history, seed=job.seed,
+                           dead_budget=job.profile.dead_budget, witness_retry_budget=job.profile.witness_retry_budget)
+    ended = datetime.now(timezone.utc).isoformat()
+    moves = [*history, *segment["moves"]]
+    return {
+        **segment, "type": "game", "schema_version": 1, "run_id": job.run_id,
+        "game_id": f"{job.run_id}:{job.ordinal}:0", "ordinal": job.ordinal, "attempt": 0,
+        "partition": OPENING.partition, "engine_commit": job.commit, "initial_fen": OPENING.initial_fen,
+        "seed": str(job.seed), "started_at": previous["started_at"] if previous else started, "ended_at": ended,
+        "moves": moves, "ply_count": len(moves), "checkpoint_number": number, "parent_sha256": parent,
+        "dead_budget": job.profile.dead_budget, "witness_retry_budget": job.profile.witness_retry_budget,
+        "players": {color: {"model_id": model["model_id"], "search": {"algorithm": "alphabeta", "depth": 3}}
+                    for color in ("white", "black")},
+        "segments": [*(previous["segments"] if previous else []),
+                     {"from_ply": len(history), "through_ply": len(moves), "started_at": started,
+                      "ended_at": ended, "time_limit_seconds": job.profile.segment_seconds,
+                      "termination": segment["termination"]}],
+    }
+
+
+def checkpoint_prefix(number, parent):
+    return f"checkpoint-{number:06d}-{parent}-"
+
+
+def recover_pending(report, client, cli, release, job, number, model, previous, parent):
+    prefix = checkpoint_prefix(number, parent)
+    candidates = sorted((asset for asset in client.release_assets(release["id"])
+                         if asset["state"] == "uploaded" and asset["name"].startswith(prefix)),
+                        key=lambda asset: asset["id"])
+    for asset in candidates:
+        try:
+            data = client.download_asset(asset["id"])
+            digest = hashlib.sha256(data).hexdigest()
+            require(asset["name"] == f"{prefix}{digest}.jsonl.gz" and len(data) == asset["size"],
+                    "manifesti eksik devam eki bozuk")
+            records = read_shard_records(data)
+            require(len(records) == 1, "manifesti eksik ek bir maç içermeli")
+            shard = GameShard(data, shard_metadata(records, data))
+            verify_record(cli, records[0], model, job, number)
+            check_extension(records[0], previous, parent)
+        except GitHubError as error:
+            if error.status not in (404, 410):
+                raise
+            continue
+        except (ValueError, KeyError, TypeError, BadGzipFile, EOFError, zlib.error):
+            continue
+        write_line(report, f"Maç {job.ordinal} devam eki {number} manifest öncesi kesintiden geri alındı.\n")
+        return shard, asset["id"]
     return None
 
 
-def run_session(report, client, branch, cli, commit, root):
-    run_id = run_id_for(client, SESSION_TAG)
-    number = latest_number(client, branch)
-    record, manifest = restore_checkpoint(client, branch, cli, number, run_id) if number else (None, None)
-    stop = stop_reason(record, commit)
-    reused = stop is not None
-    elapsed = 0.0
-    segments = 0
-    if reused:
-        verify_model(client, manifest["model"])
-    else:
-        release = release_for(client, SESSION_TAG, branch, name=SESSION_TAG,
-                              body="Standart başlangıçtan devam eden Bilge self-play kaydı.")
-        model_file = root / f"{SESSION_TAG}.bwdl"
-        if manifest:
-            model = manifest["model"]
-            model_file.write_bytes(verify_model(client, model))
-        else:
-            path = f"self-play/{OPENING.tag}/game.json"
-            record = restore_pilot(client, branch, cli, run_id_for(client, OPENING.tag), OPENING, path)
-            model = prepare_model(report, client, release, cli, model_file)
-            require(record is None or all(player["model_id"] == model["model_id"]
-                                          for player in record["players"].values()),
-                    "önceki açılış pilotu farklı bir model kullanıyor")
+def publish_checkpoint(client, branch, cli, job, number, model, previous, parent, shard, asset_id):
+    manifest = {"type": "self_play_checkpoint", "number": number, "model": model,
+                "shard": {**shard.metadata, "asset_id": asset_id,
+                          "verified_at": datetime.now(timezone.utc).isoformat()}}
+    stored = write_manifest(client, branch, job.checkpoint_path(number), manifest, "Record Bilge self-play checkpoint")
+    if stored == manifest:
+        return read_shard_records(shard.data)[0], stored
+    record = read_checkpoint(client, cli, stored, job, number, model)
+    check_extension(record, previous, parent)
+    return record, stored
 
+
+def run_game(report, client, branch, cli, model_file, model, job, segment_limit):
+    final_path = f"{job.path}/game.json"
+    final = read_manifest(client, branch, final_path)
+    if final is not None:
+        number = final["checkpoint_number"]
+        record = read_checkpoint(client, cli, {"type": "self_play_checkpoint", "number": number,
+                                                "model": final["model"], "shard": final}, job, number, model)
+        require(record["status"] == "complete", "nihai manifest tamamlanmış bir maçı göstermeli")
+        return game_metrics(job, record, number, 0, 0, 0, "complete")
+
+    record, manifest, number = restore_latest(report, client, branch, cli, job, model)
     start = record["ply_count"] if record else 0
-    while stop is None:
-        segment_start = record["ply_count"] if record else 0
-        write_line(report, f"Bilge {segment_start}. yarım hamleden sonra en çok {OPENING.ply_limit} yeni yarım hamle "
-                   f"ve {OPENING.time_limit} saniye oynayacak.\n")
-        record = extend_game(cli, model_file, model, commit, run_id, record)
-        verify_record(cli, record, model, run_id)
+    used = recovered = 0
+    release = None
+    stop = "segment_limit"
+    while used < segment_limit:
+        if record and (record["status"] == "complete" or record["termination"] == "rule_undetermined"):
+            break
+        if release is None:
+            release = release_for(client, job.release_tag, branch, name=job.release_tag,
+                                  body="Bilge self-play maçının devam kayıtları.")
+        parent = manifest["shard"]["sha256"] if manifest else "start"
+        pending = recover_pending(report, client, cli, release, job, number, model, record, parent)
+        if pending:
+            shard, asset_id = pending
+            recovered += 1
+        else:
+            write_line(report, f"Maç {job.ordinal}, tohum {job.seed}, başlangıç yarım hamlesi {record['ply_count'] if record else 0}.\n")
+            candidate = extend_game(cli, model_file, model, job, number, record, parent)
+            shard = encode_shard([candidate])
+            verify_record(cli, candidate, model, job, number)
+            name = f"{checkpoint_prefix(number, parent)}{shard.metadata['sha256']}.jsonl.gz"
+            asset_id = attach_asset(client, release, name, shard.data)
+        previous_plies = record["ply_count"] if record else 0
+        record, manifest = publish_checkpoint(client, branch, cli, job, number, model, record, parent, shard, asset_id)
+        used += 1
         number += 1
-        record, manifest = publish_checkpoint(client, branch, cli, release, number, record, model)
-        segment = record["segments"][-1]
-        elapsed += (timestamp(segment["ended_at"]) - timestamp(segment["started_at"])).total_seconds()
-        segments += 1
-        write_line(report, f"Devam kaydı {number} doğrulandı. Maç {record['ply_count']} yarım hamlede.\n")
-        report_timing(report, record, start=segment_start)
-        stop = stop_reason(record, commit)
-        if stop is None and record["ply_count"] == segment_start:
+        if record["ply_count"] == previous_plies:
             stop = "no_progress"
-            write_line(report, "Bu parçada yeni hamle oynanamadı. Son doğrulanmış maç kaydı saklandı.\n")
+            break
 
     if record["status"] == "complete":
-        final = {**manifest["shard"], "model": manifest["model"]}
-        client.write_file_once(f"{SESSION_PATH}/game.json", branch, json_bytes(final), "Record completed Bilge game")
+        stop = "complete"
+        final = {**manifest["shard"], "model": model, "checkpoint_number": manifest["number"]}
+        client.write_file_once(final_path, branch, json_bytes(final), "Record completed Bilge game")
+    elif record["termination"] == "rule_undetermined":
+        stop = "rule_undetermined"
+    return game_metrics(job, record, manifest["number"], record["ply_count"] - start, used, recovered, stop)
 
-    played = record["ply_count"] - start
-    reuse = "yes" if reused else "no"
-    write_line(report, f"Bilge self-play pilot: status={record['status']} plies={record['ply_count']} reused={reuse} "
-               f"seconds={elapsed:.2f} termination={record['termination']}\n")
-    write_line(report, f"Bilge self-play resume: from_ply={start} added_plies={played} checkpoint={number}\n")
-    result = record["result"] or "none"
-    write_line(report, f"Bilge self-play session: segments={segments} stop={stop} result={result}\n")
+
+def game_metrics(job, record, checkpoint, added, segments, recovered, stop):
+    active_seconds = sum((timestamp(segment["ended_at"]) - timestamp(segment["started_at"])).total_seconds()
+                         for segment in record["segments"])
+    return {"game": job.ordinal, "seed": str(job.seed), "status": record["status"], "stop": stop,
+            "termination": record["termination"], "result": record["result"], "plies": record["ply_count"],
+            "added_plies": added, "checkpoint": checkpoint, "segments_this_run": segments,
+            "recovered_uploads": recovered, "play_seconds": round(active_seconds, 2)}
+
+
+def run_batch(report, client, branch, cli, commit, root, profile, segment_limit):
+    profile.validate()
+    require(segment_limit > 0, "koşu başına parça sayısı pozitif olmalı")
+    settings = {**asdict(profile), "engine_commit": commit, "initial_fen": OPENING.initial_fen,
+                "exploration_percent": 10, "search_depth": 3}
+    # The deadline can pause generation. It does not affect the choice of a completed move.
+    del settings["segment_seconds"]
+    fingerprint = hashlib.sha256(json_bytes(settings)).hexdigest()[:12]
+    tag = f"bilge-self-play-v2-{commit[:12]}-{fingerprint}"
+    run_id = str(uuid5(NAMESPACE_URL, f"https://github.com/{client.repository}/{tag}"))
+    model_file, model = load_model(report, client, branch, tag, run_id, settings, cli, root)
+    rows = []
+    for ordinal in range(1, profile.games + 1):
+        job = Job(tag, run_id, ordinal, commit, profile)
+        row = run_game(report, client, branch, cli, model_file, model, job, segment_limit)
+        rows.append(row)
+        write_line(report, "Bilge self-play game " + json_bytes(row).decode("utf-8"))
+
+    completed = sum(row["status"] == "complete" for row in rows)
+    summary = {"tag": tag, "run_id": run_id, "model_sha256": model["sha256"], "games": len(rows),
+               "completed": completed, "completion_rate": completed / len(rows),
+               "stop_counts": dict(Counter(row["stop"] for row in rows)),
+               "total_play_seconds": round(sum(row["play_seconds"] for row in rows), 2)}
+    write_line(report, "Bilge self-play batch " + json_bytes(summary).decode("utf-8"))

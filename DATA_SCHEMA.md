@@ -67,6 +67,8 @@ Aşağıdaki ana alanlar zorunludur. `evaluation` ve arama telemetrisi her hamle
 
 Yalnızca doğrulanan uzak kopya kalıcı yedektir. Kaggle tamamen kesilirse doğrulanmamış yerel çalışmanın kaybı mümkündür. Arşiv boyutu ve aktarım hızı ilk kullanımdan itibaren ölçülür. Uygun kapasite aşılırsa alternatif depolama için kullanıcı onayı alınır.
 
+Çok maçlı self-play serisi `self-play/<seri>/config.json` altında kaynak sürümünü, modeli ve üretim ayarlarını sabitler. Her maçın `games/<ordinal>/checkpoints/` dizinindeki dosyalar aynı oyunun ilerleme kayıtlarıdır. Checkpoint ekinin adı numarayı, üst parçanın SHA-256 özetini ve kendi SHA-256 özetini taşır. Tamamlanan maçın `games/<ordinal>/game.json` manifesti doğrulanmış son eki gösterir. Eğitim seçiminde bu nihai manifest kullanılır. Eski pilot dizinleri kendi yollarında kalır.
+
 ## Değişiklik ve uyumluluk
 
 İsteğe bağlı alanlar eklenebilir. Aynı sürümde mevcut alanın anlamı, ölçeği veya türü değişmez. Okuyucu tanımadığı isteğe bağlı alanları tolere eder. Zorunlu alan veya anlam değişikliği yeni şema sürümü ve sürüme özel okuyucu gerektirir. Ham dosyalar yerinde dönüştürülmez. Yeni biçim gerekirse eski dosyadan türetilir ve kaynak özetleri kaydedilir. Gelecekteki bir sürüm okunamıyorsa açık hata verilir.

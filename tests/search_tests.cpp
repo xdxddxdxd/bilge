@@ -147,6 +147,19 @@ void evaluator_and_unknown() {
         "inconclusive rules must propagate as an unresolved search");
 }
 
+void proven_mate_after_unknown_move() {
+    const Game game(Position::from_fen("k7/8/1K6/5Q2/8/8/8/8 w - - 0 1"));
+    constexpr std::size_t budget = 20;
+    auto alternative = game;
+    require(alternative.replay(*parse_coordinate("f5g5")) &&
+        alternative.status(budget).termination == Termination::undetermined,
+        "an earlier move must have inconclusive rules at this budget");
+
+    const auto result = search(game, {}, budget);
+    require(result.score == search_mate_score - 1 && result.action == SearchAction{*parse_coordinate("f5f8")} &&
+        !result.unresolved_fen, "an inconclusive alternative must not hide a proven mate in one");
+}
+
 } // namespace
 
 int main() {
@@ -154,6 +167,7 @@ int main() {
         terminal_positions();
         draw_claims_and_history();
         evaluator_and_unknown();
+        proven_mate_after_unknown_move();
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

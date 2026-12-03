@@ -67,6 +67,8 @@ def verify_game(cli, record, run_id, pilot):
 def verify_replay(cli, record):
     command = [str(cli), "status", "--fen", record["initial_fen"], "--verify-history",
                "--witness-retry", str(record["witness_retry_budget"])]
+    if "dead_budget" in record:
+        command.extend(["--dead-budget", str(record["dead_budget"])])
     if record["moves"]:
         command.extend(["--moves", *(move["uci"] for move in record["moves"])])
     claim = record.get("draw_claim")
@@ -95,11 +97,12 @@ def verify_replay(cli, record):
             require(actual.get("winner") == winner, "arşivlenen maçın kazananı uyuşmuyor")
 
 
-def play_segment(cli, model_file, pilot, history=()):
+def play_segment(cli, model_file, pilot, history=(), *, seed=PILOT_SEED,
+                 dead_budget=250_000, witness_retry_budget=WITNESS_RETRY_BUDGET):
     command = [
-        str(cli), "self-play", "--model", str(model_file), "--seed", str(PILOT_SEED), "--fen", pilot.initial_fen,
+        str(cli), "self-play", "--model", str(model_file), "--seed", str(seed), "--fen", pilot.initial_fen,
         "--max-plies", str(pilot.ply_limit), "--seconds", str(pilot.time_limit), "--exploration-percent", "10",
-        "--witness-retry", str(WITNESS_RETRY_BUDGET),
+        "--dead-budget", str(dead_budget), "--witness-retry", str(witness_retry_budget),
     ]
     if pilot.profile_timing:
         command.append("--profile-timing")
@@ -158,7 +161,7 @@ def restore_pilot(client, branch, cli, run_id, pilot, path):
 
 
 def recover_attachment(client, release):
-    assets = client.json(f"/releases/{release['id']}/assets?per_page=100")
+    assets = client.release_assets(release["id"])
     candidates = [asset for asset in assets if asset["name"].startswith("games-") and asset["state"] == "uploaded"]
     require(len(candidates) <= 1, "manifest öncesi birden fazla pilot eki bulundu")
     if not candidates:

@@ -48,6 +48,7 @@ std::optional<DrawClaimAction> find_draw(const Game& game, DrawClaims available,
 struct NodeResult {
     std::optional<int> score;
     std::optional<SearchAction> action;
+    std::optional<std::string> unresolved_fen = std::nullopt;
 };
 
 struct Search {
@@ -57,7 +58,6 @@ struct Search {
     std::stop_token stop;
     SearchTiming* timing;
     std::size_t nodes = 0;
-    std::optional<std::string> unresolved_fen;
     std::unordered_map<std::string, GameStatus> verified_statuses;
 
     GameStatus position_status(const Game& game, std::size_t budget, RuleTiming* rule_timing) {
@@ -102,8 +102,7 @@ struct Search {
             return {0, std::nullopt};
         }
         if (status.termination == Termination::undetermined) {
-            unresolved_fen = game.position().fen();
-            return {};
+            return {std::nullopt, std::nullopt, game.position().fen()};
         }
 
         if (depth == 0) {
@@ -133,16 +132,23 @@ struct Search {
             }
         }
 
+        std::optional<std::string> unresolved_child;
         for (const auto move : moves) {
             if (!game.replay(move)) {
                 throw std::logic_error("search could not apply a generated legal move");
             }
-            const auto child = visit(game, depth - 1, -beta, -alpha);
+            auto child = visit(game, depth - 1, -beta, -alpha);
             if (!game.undo_move()) {
                 throw std::logic_error("search could not undo a generated legal move");
             }
             if (!child.score) {
-                return {};
+                if (stop.stop_requested()) {
+                    return {};
+                }
+                if (!unresolved_child) {
+                    unresolved_child = std::move(child.unresolved_fen);
+                }
+                continue;
             }
 
             const auto score = -*child.score;
@@ -152,8 +158,15 @@ struct Search {
             alpha = std::max(alpha, score);
             // Mate on the next move is the highest possible score here.
             if (alpha >= beta || score == search_mate_score - ply - 1) {
-                break;
+                return best;
             }
+        }
+        // An inconclusive child was neither checkmate nor a completed draw.
+        // A later win through that child can mate no earlier than ply + 3.
+        // Only return a score if it meets the upper bound of every such move.
+        const auto unknown_upper_bound = std::max(lowest_mate_score - 1, search_mate_score - ply - 3);
+        if (unresolved_child && *best.score < unknown_upper_bound) {
+            return {std::nullopt, std::nullopt, std::move(unresolved_child)};
         }
         return best;
     }
@@ -163,12 +176,12 @@ struct Search {
 
 SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget, std::stop_token stop,
     std::size_t witness_retry_budget, SearchTiming* timing) {
-    Search state{evaluate, dead_budget, witness_retry_budget, stop, timing, 0, std::nullopt, {}};
+    Search state{evaluate, dead_budget, witness_retry_budget, stop, timing, 0, {}};
     auto result = state.visit(game, search_depth, -infinity, infinity);
     if (stop.stop_requested()) {
         return {std::nullopt, std::nullopt, state.nodes, std::nullopt};
     }
-    return {result.score, std::move(result.action), state.nodes, std::move(state.unresolved_fen)};
+    return {result.score, std::move(result.action), state.nodes, std::move(result.unresolved_fen)};
 }
 
 } // namespace chess

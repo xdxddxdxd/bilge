@@ -16,16 +16,25 @@ def release_for(client, tag, branch, *, name="Bilge sentetik arşiv provası", b
         require(release["name"] == name and release["prerelease"],
                 "aynı arşiv etiketi başka bir Release için kullanılıyor")
         return release
-    return client.json("/releases", {
-        "tag_name": tag, "target_commitish": branch, "name": name,
-        "body": body or "Yalnızca Bilge Aşama 4 sentetik aktarım ve kurtarma provası.", "prerelease": True,
-    }, method="POST")
+    try:
+        return client.json("/releases", {
+            "tag_name": tag, "target_commitish": branch, "name": name,
+            "body": body or "Yalnızca Bilge Aşama 4 sentetik aktarım ve kurtarma provası.", "prerelease": True,
+        }, method="POST")
+    except GitHubError as error:
+        if error.status not in (None, 409, 422):
+            raise
+        release = client.json(endpoint, missing_ok=True)
+        if release is None:
+            raise
+        require(release["name"] == name and release["prerelease"],
+                "aynı arşiv etiketi başka bir Release için kullanılıyor")
+        return release
 
 
 def attach_asset(client, release, name, data, *, content_type="application/gzip"):
     for attempt in range(3):
-        assets = client.json(f"/releases/{release['id']}/assets?per_page=100")
-        matches = [asset for asset in assets if asset["name"] == name]
+        matches = [asset for asset in client.release_assets(release["id"]) if asset["name"] == name]
         require(len(matches) <= 1, "aynı arşiv eki birden fazla kez bulundu")
         if matches:
             asset = matches[0]

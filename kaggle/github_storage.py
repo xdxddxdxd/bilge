@@ -121,3 +121,11 @@ class GitHub:
         }:
             raise ValueError("GitHub geçersiz bir Release indirme adresi döndürdü")
         return self._request(Request(location))
+
+    def release_assets(self, release_id):
+        for page in range(1, 12):
+            assets = self.json(f"/releases/{release_id}/assets?per_page=100&page={page}")
+            yield from assets
+            if len(assets) < 100:
+                return
+        raise ValueError("Release eki listesi tamamlanamadı")

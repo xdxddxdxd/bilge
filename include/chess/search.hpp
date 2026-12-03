@@ -44,7 +44,8 @@ struct SearchTiming {
 };
 
 // The copied game retains repetition history. An unresolved result has no
-// score or action and includes the FEN of the first inconclusive node. A
+// score or action and includes an inconclusive FEN. A proven cutoff or move
+// whose score cannot be improved by an inconclusive node can still be used. A
 // stopped search also has no score or action and leaves the FEN empty.
 // If provided, timing accumulates checks and evaluator work, even on a stop.
 [[nodiscard]] SearchResult search(Game game, const Evaluator& evaluate = {},

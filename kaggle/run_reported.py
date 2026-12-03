@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ from github_storage import GitHub, GitHubError, kaggle_secret
 from run_acceptance import source_commit, verify_source
 from run_phase1 import run_logged
 from self_play_pilot import RULE_TIMING_FIELDS, TIMING_FIELDS
+from self_play_session import BatchProfile
 
 
 SCRIPTS = {
@@ -25,13 +27,13 @@ REPORT_REPO = "xdxddxdxd/bilge"
 REPORT_BRANCH = "test-results"
 
 
-def commands_for(source, suite, archive_repo, pilot):
+def commands_for(source, suite, archive_repo, pilot, pilot_args=()):
     if suite in SCRIPTS:
         command = [sys.executable, "-B", str(source / "kaggle" / SCRIPTS[suite])]
         if archive_repo:
             command.extend(["--archive-repo", archive_repo])
         if pilot:
-            command.append("--pilot")
+            command.extend(["--pilot", *pilot_args])
         return [command]
     build = source.parent / "engine-build"
     jobs = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
@@ -98,6 +100,12 @@ def collect_metrics(output):
     if session:
         metrics.update(pilot_segments=int(session[1]), pilot_session_stop=session[2],
                        pilot_result=None if session[3] == "none" else session[3])
+    games = re.findall(r"(?m)^Bilge self-play game (\{.*\})$", output)
+    if games:
+        metrics["self_play_games"] = [json.loads(game) for game in games]
+    batch = re.search(r"(?m)^Bilge self-play batch (\{.*\})$", output)
+    if batch:
+        metrics["self_play_batch"] = json.loads(batch[1])
     return metrics
 
 
@@ -107,10 +115,18 @@ def main():
     parser.add_argument("--github", action="store_true", help="Publish the sanitized report to the test-results branch")
     parser.add_argument("--archive-repo", help="Explicit private repository for the archive probe")
     parser.add_argument("--no-pilot", action="store_true", help="Only verify the archive without running the self-play pilot")
+    parser.add_argument("--pilot-games", type=int, default=BatchProfile.games)
+    parser.add_argument("--pilot-base-seed", type=int, default=BatchProfile.base_seed)
+    parser.add_argument("--pilot-plies", type=int, default=BatchProfile.segment_plies)
+    parser.add_argument("--pilot-seconds", type=int, default=BatchProfile.segment_seconds)
+    parser.add_argument("--pilot-segments", type=int, default=1)
     args = parser.parse_args()
     if args.archive_repo and args.suite != "archive":
         parser.error("--archive-repo is only available for the archive suite")
     pilot = bool(args.archive_repo) and not args.no_pilot
+    pilot_args = ["--pilot-games", str(args.pilot_games), "--pilot-base-seed", str(args.pilot_base_seed),
+                  "--pilot-plies", str(args.pilot_plies), "--pilot-seconds", str(args.pilot_seconds),
+                  "--pilot-segments", str(args.pilot_segments)]
 
     source = Path(__file__).resolve().parents[1]
     commit = source_commit(source)
@@ -124,7 +140,7 @@ def main():
     with local_log.open("w", encoding="utf-8") as log:
         try:
             verify_source(source, commit)
-            for command in commands_for(source, args.suite, args.archive_repo, pilot):
+            for command in commands_for(source, args.suite, args.archive_repo, pilot, pilot_args):
                 output.append(run_logged(log, command))
             verify_source(source, commit)
         except subprocess.CalledProcessError as error:

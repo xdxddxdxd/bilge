@@ -5,6 +5,7 @@ from copy import deepcopy
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from archive import (
@@ -15,7 +16,7 @@ from github_storage import GitHubError
 from private_archive_probe import exercise_private_archive
 from run_phase1 import run_logged, verify_results, write_line
 from self_play_pilot import run_endgame
-from self_play_session import run_session
+from self_play_session import BatchProfile, run_batch
 
 
 RUN_ID = "2b524dbb-443d-4de8-8ca4-11e131c45182"
@@ -116,11 +117,23 @@ def main():
     parser.add_argument("--cli", type=Path, help="Use an existing chess_cli for a quick local probe")
     parser.add_argument("--archive-repo", help="Private owner/repository for the synthetic GitHub archive probe")
     parser.add_argument("--pilot", action="store_true", help="Continue self-play automatically after the archive probe")
+    parser.add_argument("--pilot-games", type=int, default=BatchProfile.games)
+    parser.add_argument("--pilot-base-seed", type=int, default=BatchProfile.base_seed)
+    parser.add_argument("--pilot-plies", type=int, default=BatchProfile.segment_plies)
+    parser.add_argument("--pilot-seconds", type=int, default=BatchProfile.segment_seconds)
+    parser.add_argument("--pilot-segments", type=int, default=1, help="Maximum new checkpoints per game in this run")
     args = parser.parse_args()
     if args.pilot and not args.archive_repo:
         parser.error("--pilot requires a private --archive-repo")
     if args.pilot and args.cli:
         parser.error("the pilot needs a Kaggle build with the full rule suite")
+    profile = BatchProfile(args.pilot_games, args.pilot_base_seed, args.pilot_plies, args.pilot_seconds)
+    if args.pilot:
+        try:
+            profile.validate()
+            require(args.pilot_segments > 0, "koşu başına parça sayısı pozitif olmalı")
+        except ValueError as error:
+            parser.error(str(error))
     source = Path(__file__).resolve().parents[1]
     commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     workspace = source.parent
@@ -128,6 +141,8 @@ def main():
     if args.cli and not args.archive_repo:
         with tempfile.TemporaryDirectory() as directory, open(os.devnull, "w", encoding="utf-8") as report:
             exercise_archive(report, args.cli.resolve(), commit, Path(directory))
+            run_logged(report, [sys.executable, "-B", str(source / "tests/self_play_archive_tests.py"),
+                                str(args.cli.resolve())])
             print("Aşama 4 yerel sentetik arşiv denemesi geçti.")
         return 0
 
@@ -146,7 +161,8 @@ def main():
                 jobs = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
                 targets = ["chess_cli", "chess_self_play_tests"]
                 if args.pilot:
-                    targets.extend(["chess_tests", "chess_knight_endgames", "chess_dead_position_batch"])
+                    targets.extend(["chess_tests", "chess_knight_endgames", "chess_dead_position_batch",
+                                    "chess_search_tests", "chess_model_tests"])
                 run_logged(report, [
                     "cmake", "--build", str(build), "--parallel", str(jobs),
                     "--target", *targets,
@@ -154,7 +170,9 @@ def main():
                 ctest = ["ctest", "--test-dir", str(build), "--no-tests=error", "--verbose", "-L"]
                 if args.pilot:
                     verify_results(run_logged(report, [*ctest, "^(quick|extended)$"]))
+                    run_logged(report, [*ctest, "^(search|model)$"])
                 run_logged(report, [*ctest, "^self_play$"])
+            run_logged(report, [sys.executable, "-B", str(source / "tests/self_play_archive_tests.py"), str(cli)])
             with tempfile.TemporaryDirectory(dir=workspace) as directory:
                 root = Path(directory)
                 shards = exercise_archive(report, cli, commit, root)
@@ -164,7 +182,7 @@ def main():
                                                                lambda record: check_replay(cli, record))
                     if args.pilot:
                         run_endgame(report, client, branch, cli, commit, root)
-                        run_session(report, client, branch, cli, commit, root)
+                        run_batch(report, client, branch, cli, commit, root, profile, args.pilot_segments)
         except (ValueError, OSError, EOFError, subprocess.CalledProcessError, GitHubError) as error:
             write_line(report, f"Aşama 4 arşiv denemesi tamamlanmadı: {error}\n")
             return 1
