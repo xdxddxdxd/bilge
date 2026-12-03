@@ -38,7 +38,7 @@ def run_logged(report, command, *, env=None):
             lines.append(line)
         result = process.wait()
     if result != 0:
-        raise subprocess.CalledProcessError(result, command)
+        raise subprocess.CalledProcessError(result, command, output="".join(lines))
     return "".join(lines)
 
 

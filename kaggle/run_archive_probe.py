@@ -11,6 +11,8 @@ from archive import (
     attach_shard, decode_shard, encode_shard, next_attempt, publish_shard,
     require, restore_games,
 )
+from github_storage import GitHubError
+from private_archive_probe import exercise_private_archive
 from run_phase1 import run_logged, write_line
 
 
@@ -79,7 +81,8 @@ def exercise_archive(report, cli, commit, root):
     write_line(report, "Kesinti ve tekrar deneme geçti. Tamamlanan iş atlandı; yarım kalan iş yeni deneme aldı.\n")
 
     retried = sample_game(commit, 2, 1, complete=True)
-    publish_shard(directory, encode_shard([retried, complete]))
+    recovered_shard = encode_shard([retried, complete])
+    publish_shard(directory, recovered_shard)
     recovered = restore_games(directory, RUN_ID)
     require(len(recovered) == 3 and next_attempt(recovered, 2) is None, "recovery duplicated a completed record")
     for record in recovered:
@@ -104,17 +107,19 @@ def exercise_archive(report, cli, commit, root):
     publish_shard(conflicting, encode_shard([sample_game(commit, 1, 1, complete=True)]))
     expect_rejection(lambda: restore_games(conflicting, RUN_ID), "two completed attempts were accepted")
     write_line(report, "Geçersiz şema, yarım parça, SHA-256 uyuşmazlığı ve sonuç çakışması reddedildi.\n")
+    return (shard, recovered_shard)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, help="Use an existing chess_cli for a quick local probe")
+    parser.add_argument("--archive-repo", help="Private owner/repository for the synthetic GitHub archive probe")
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[1]
     commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     workspace = source.parent
     build = workspace / f"engine-build-archive-{commit[:12]}"
-    if args.cli:
+    if args.cli and not args.archive_repo:
         with tempfile.TemporaryDirectory() as directory, open(os.devnull, "w", encoding="utf-8") as report:
             exercise_archive(report, args.cli.resolve(), commit, Path(directory))
             print("Aşama 4 yerel sentetik arşiv denemesi geçti.")
@@ -125,18 +130,24 @@ def main():
     with report_path.open("w", encoding="utf-8") as report:
         write_line(report, f"Doğrulanan Git kaynağı {commit}\n")
         try:
-            run_logged(report, [
-                "cmake", "-S", str(source), "-B", str(build),
-                "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=OFF",
-            ])
-            jobs = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-            run_logged(report, ["cmake", "--build", str(build), "--parallel", str(jobs), "--target", "chess_cli"])
+            cli = args.cli.resolve() if args.cli else build / "chess_cli"
+            if not args.cli:
+                run_logged(report, [
+                    "cmake", "-S", str(source), "-B", str(build),
+                    "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=OFF",
+                ])
+                jobs = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+                run_logged(report, ["cmake", "--build", str(build), "--parallel", str(jobs), "--target", "chess_cli"])
             with tempfile.TemporaryDirectory(dir=workspace) as directory:
-                exercise_archive(report, build / "chess_cli", commit, Path(directory))
-        except (ValueError, OSError, EOFError, subprocess.CalledProcessError) as error:
-            write_line(report, f"Aşama 4 yerel arşiv denemesi tamamlanmadı: {error}\n")
+                root = Path(directory)
+                shards = exercise_archive(report, cli, commit, root)
+                write_line(report, "Aşama 4 yerel sentetik arşiv denemesi geçti.\n")
+                if args.archive_repo:
+                    exercise_private_archive(report, args.archive_repo, commit, root, shards,
+                                             lambda record: check_replay(cli, record))
+        except (ValueError, OSError, EOFError, subprocess.CalledProcessError, GitHubError) as error:
+            write_line(report, f"Aşama 4 arşiv denemesi tamamlanmadı: {error}\n")
             return 1
-        write_line(report, "Aşama 4 yerel sentetik arşiv denemesi geçti.\n")
     return 0
 
 

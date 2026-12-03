@@ -1,0 +1,124 @@
+"""Run a Kaggle test suite and publish its structured summary."""
+
+import argparse
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from uuid import uuid4
+
+from archive import json_bytes, publish_bytes
+from github_storage import GitHub, GitHubError, kaggle_secret
+from run_acceptance import source_commit, verify_source
+from run_phase1 import run_logged
+
+
+SCRIPTS = {
+    "acceptance": "run_acceptance.py", "rules": "run_phase1.py", "search": "run_phase2.py",
+    "model": "run_phase3.py", "archive": "run_archive_probe.py",
+}
+REPORT_REPO = "xdxddxdxd/bilge"
+REPORT_BRANCH = "test-results"
+
+
+def commands_for(source, suite, archive_repo):
+    if suite in SCRIPTS:
+        command = [sys.executable, "-B", str(source / "kaggle" / SCRIPTS[suite])]
+        if archive_repo:
+            command.extend(["--archive-repo", archive_repo])
+        return [command]
+    build = source.parent / "engine-build"
+    jobs = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    return [
+        ["cmake", "-S", str(source), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
+         "-DBUILD_TESTING=ON", "-DCHESS_EXTENDED_TESTS=OFF"],
+        ["cmake", "--build", str(build), "--parallel", str(jobs)],
+        ["ctest", "--test-dir", str(build), "--no-tests=error", "--output-on-failure", "-L", "^quick$"],
+        [str(build / "chess_cli"), "perft", "4"],
+    ]
+
+
+def collect_metrics(output):
+    results = re.findall(r"tests passed, (\d+) tests failed out of (\d+)", output)
+    metrics = {}
+    if results:
+        metrics["ctest_total"] = sum(int(total) for _, total in results)
+        metrics["ctest_failed"] = sum(int(failed) for failed, _ in results)
+    nonpassing = re.findall(r"(?m)^\s*\d+/\d+ Test\s+#\d+: (chess_[a-z0-9_]+)[^\n]*(?:Failed|Skipped|Not Run)", output)
+    if nonpassing:
+        metrics["ctest_nonpassing"] = sorted(set(nonpassing))
+    for key in ("positions_checked", "legal_moves_compared", "child_states_and_undos_checked"):
+        match = re.search(rf'"{key}": (\d+)', output)
+        if match:
+            metrics[key] = int(match[1])
+    digest = re.search(r"(?m)^SHA-256 ([0-9a-f]{64})$", output)
+    if digest:
+        metrics["model_sha256"] = digest[1]
+    return metrics
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("suite", choices=(*SCRIPTS, "quick"))
+    parser.add_argument("--github", action="store_true", help="Publish the sanitized report to the test-results branch")
+    parser.add_argument("--archive-repo", help="Explicit private repository for the archive probe")
+    args = parser.parse_args()
+    if args.archive_repo and args.suite != "archive":
+        parser.error("--archive-repo is only available for the archive suite")
+
+    source = Path(__file__).resolve().parents[1]
+    commit = source_commit(source)
+    run_id = uuid4().hex
+    started_at = datetime.now(timezone.utc)
+    started = time.perf_counter()
+    title = f"{args.suite}-{commit[:12]}-{run_id}"
+    local_log = source.parent / f"test-{title}.log"
+    output = []
+    exit_code = 0
+    with local_log.open("w", encoding="utf-8") as log:
+        try:
+            verify_source(source, commit)
+            for command in commands_for(source, args.suite, args.archive_repo):
+                output.append(run_logged(log, command))
+            verify_source(source, commit)
+        except subprocess.CalledProcessError as error:
+            exit_code = error.returncode
+            if error.output:
+                output.append(error.output)
+        except (OSError, ValueError) as error:
+            print(f"Test koşusu durdu: {error}", flush=True)
+            exit_code = 1
+
+    summary = {
+        "schema_version": 1, "source_commit": commit, "suite": args.suite, "run_id": run_id,
+        "started_at": started_at.isoformat(), "duration_seconds": round(time.perf_counter() - started, 2),
+        "status": "passed" if exit_code == 0 else "failed", "exit_code": exit_code,
+        "metrics": collect_metrics("".join(output)),
+    }
+    if args.suite == "archive":
+        summary["archive_probe"] = "private_github" if args.archive_repo else "local_simulation"
+    content = json_bytes(summary)
+    path = source.parent / f"test-{title}.json"
+    publish_bytes(path, content)
+    print(f"Kaggle test özeti {path}", flush=True)
+
+    if args.github:
+        token = kaggle_secret("BILGE_REPORT_TOKEN")
+        if not token:
+            print("GitHub raporu bekliyor. Kaggle Secrets içinde BILGE_REPORT_TOKEN eksik.", flush=True)
+            return exit_code
+        remote = f"reports/kaggle/{title}.json"
+        try:
+            GitHub(REPORT_REPO, token).write_file_once(remote, REPORT_BRANCH, content, f"Record Kaggle {args.suite} test")
+        except (GitHubError, ValueError, OSError) as error:
+            print(f"GitHub raporu gönderilemedi: {error}", flush=True)
+            return exit_code or 1
+        print(f"GitHub test raporu https://github.com/{REPORT_REPO}/blob/{REPORT_BRANCH}/{remote}", flush=True)
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
