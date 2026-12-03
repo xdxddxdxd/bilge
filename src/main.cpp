@@ -89,7 +89,7 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             options.exploration_percent = read_number<unsigned>(value(), "exploration percentage");
         } else if (arg == "--profile-timing" && command == "self-play") {
             options.profile_timing = true;
-        } else if (arg == "--moves" && (command == "status" || command == "search")) {
+        } else if (arg == "--moves" && (command == "status" || command == "search" || command == "self-play")) {
             const auto previous = options.moves.size();
             while (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
                 options.moves.push_back(read_move(argv[++i]));
@@ -309,7 +309,7 @@ int show_self_play(Position position, const Options& options) {
     const auto result = play_self_game(std::move(position), evaluate, evaluate,
         {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget,
             options.profile_timing},
-        timelimit.get_token());
+        timelimit.get_token(), options.moves);
     timer.request_stop();
 
     std::cout << "{\"status\":\"";
@@ -403,6 +403,7 @@ void usage() {
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
         << "chess_cli self-play --model FILE [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
+        << "                    [--moves MOVE ...]  (max plies counts only new moves)\n"
         << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N] [--profile-timing]\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
 }

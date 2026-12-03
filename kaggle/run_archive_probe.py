@@ -14,7 +14,8 @@ from archive import (
 from github_storage import GitHubError
 from private_archive_probe import exercise_private_archive
 from run_phase1 import run_logged, verify_results, write_line
-from self_play_pilot import run_pilots
+from self_play_pilot import run_endgame
+from self_play_session import run_session
 
 
 RUN_ID = "2b524dbb-443d-4de8-8ca4-11e131c45182"
@@ -162,7 +163,8 @@ def main():
                     client, branch = exercise_private_archive(report, args.archive_repo, commit, root, shards,
                                                                lambda record: check_replay(cli, record))
                     if args.pilot:
-                        run_pilots(report, client, branch, cli, commit, root)
+                        run_endgame(report, client, branch, cli, commit, root)
+                        run_session(report, client, branch, cli, commit, root)
         except (ValueError, OSError, EOFError, subprocess.CalledProcessError, GitHubError) as error:
             write_line(report, f"Aşama 4 arşiv denemesi tamamlanmadı: {error}\n")
             return 1

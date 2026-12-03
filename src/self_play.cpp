@@ -9,6 +9,10 @@
 namespace chess {
 namespace {
 
+bool should_explore(std::mt19937_64& random, double epsilon) {
+    return static_cast<double>(random() >> 11) * 0x1p-53 < epsilon;
+}
+
 Move explore_move(const Position& position, std::mt19937_64& random) {
     const auto moves = position.legal_moves();
     if (moves.empty()) {
@@ -27,13 +31,24 @@ Move explore_move(const Position& position, std::mt19937_64& random) {
 } // namespace
 
 SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Evaluator& black,
-    const SelfPlayOptions& options, std::stop_token stop) {
+    const SelfPlayOptions& options, std::stop_token stop, std::span<const Move> prefix) {
     if (!std::isfinite(options.epsilon) || options.epsilon < 0.0 || options.epsilon > 1.0) {
         throw std::invalid_argument("self-play epsilon must be between zero and one");
     }
 
     Game game(std::move(initial));
     std::mt19937_64 random(options.seed);
+    for (const auto move : prefix) {
+        if (game.status(options.dead_budget, options.witness_retry_budget).termination != Termination::ongoing) {
+            throw std::invalid_argument("cannot resume self-play after an ended or unresolved position");
+        }
+        if (should_explore(random, options.epsilon) && explore_move(game.position(), random) != move) {
+            throw std::invalid_argument("self-play history does not match its exploration seed and policy");
+        }
+        if (!game.replay(move)) {
+            throw std::invalid_argument("illegal move in self-play history");
+        }
+    }
     std::vector<SelfPlayMove> moves;
     for (;;) {
         const auto started = options.profile_timing ? detail::Clock::now() : detail::Clock::time_point{};
@@ -63,7 +78,7 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
             return {SelfPlayEnd::ply_limit, std::move(moves), std::nullopt, std::nullopt, std::nullopt, finish_timing()};
         }
 
-        const bool explore = static_cast<double>(random() >> 11) * 0x1p-53 < options.epsilon;
+        const bool explore = should_explore(random, options.epsilon);
         Move move;
         std::optional<std::size_t> search_nodes;
         if (explore) {

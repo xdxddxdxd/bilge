@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -47,8 +48,10 @@ struct SelfPlayResult {
     std::optional<SelfPlayTiming> final_turn_timing;
 };
 
-// Stop requests are handled between half-moves. Only complete games have a final status.
+// A prefix restores the game and its exploration stream. The limit and returned
+// moves apply to the new part of the game. Only complete games have a final status.
 [[nodiscard]] SelfPlayResult play_self_game(Position initial, const Evaluator& white,
-    const Evaluator& black, const SelfPlayOptions& options, std::stop_token stop = {});
+    const Evaluator& black, const SelfPlayOptions& options, std::stop_token stop = {},
+    std::span<const Move> prefix = {});
 
 } // namespace chess

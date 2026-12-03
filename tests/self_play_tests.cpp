@@ -1,6 +1,7 @@
 #include "chess/notation.hpp"
 #include "chess/self_play.hpp"
 
+#include <array>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -103,6 +104,36 @@ void retry_mate_witness() {
         "an additional mate search must preserve proven dead positions");
 }
 
+void resume_game() {
+    const auto initial = Position::from_fen("k7/8/8/8/8/8/8/1Q5K w - - 0 1");
+    const auto full = play_self_game(initial, {}, {}, {43, 4, 1.0});
+    const auto first = play_self_game(initial, {}, {}, {43, 2, 1.0});
+    require(full.moves.size() == 4 && first.moves.size() == 2, "fixture must support two self-play segments");
+    std::array prefix{first.moves[0].move, first.moves[1].move};
+    const auto second = play_self_game(initial, {}, {}, {43, 2, 1.0}, {}, prefix);
+    require(second.end == full.end && second.moves.size() == 2 && second.moves[0] == full.moves[2] &&
+        second.moves[1] == full.moves[3], "resume must restore the game and the exploration stream");
+
+    const auto legal = initial.legal_moves();
+    prefix[0] = legal[0] == prefix[0] ? legal[1] : legal[0];
+    bool rejected = false;
+    try {
+        (void)play_self_game(initial, {}, {}, {43, 2, 1.0}, {}, prefix);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    require(rejected, "a different exploration history must be rejected");
+
+    const auto repeated = Position::from_fen("7k/8/8/8/8/8/Q7/K7 w - - 0 1");
+    const std::array repetition{*parse_coordinate("a2b2"), *parse_coordinate("h8g8"),
+        *parse_coordinate("b2a2"), *parse_coordinate("g8h8"), *parse_coordinate("a2b2"),
+        *parse_coordinate("h8g8"), *parse_coordinate("b2a2")};
+    const auto draw = play_self_game(repeated, {}, {}, {1, 1, 0.0}, {}, repetition);
+    require(draw.end == SelfPlayEnd::complete && draw.moves.empty() && draw.claim &&
+        draw.claim->claim == Claim::threefold && draw.claim->intended == parse_coordinate("g8h8"),
+        "the resumed game must keep the full history for draw claims");
+}
+
 } // namespace
 
 int main() {
@@ -111,6 +142,7 @@ int main() {
         intended_draw();
         incomplete_game();
         retry_mate_witness();
+        resume_game();
         std::cout << "Synthetic self-play checks passed\n";
         return 0;
     } catch (const std::exception& error) {

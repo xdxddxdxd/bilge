@@ -89,6 +89,10 @@ def collect_metrics(output):
             "totals": {field: sum(row.get(field, 0) for row in rows) for field in fields
                        if any(field in row for row in rows)},
         }
+    resume = re.search(r"(?m)^Bilge self-play resume: from_ply=(\d+) added_plies=(\d+) checkpoint=(\d+)$", output)
+    if resume:
+        metrics.update(pilot_resumed_from_ply=int(resume[1]), pilot_added_plies=int(resume[2]),
+                       pilot_checkpoint=int(resume[3]))
     return metrics
 
 

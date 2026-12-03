@@ -61,8 +61,12 @@ def verify_game(cli, record, run_id, pilot):
         for move in record["moves"]:
             verify_timing(move.get("timing"))
         verify_timing(record.get("final_turn_timing"))
+    verify_replay(cli, record)
+
+
+def verify_replay(cli, record):
     command = [str(cli), "status", "--fen", record["initial_fen"], "--verify-history",
-               "--witness-retry", str(WITNESS_RETRY_BUDGET)]
+               "--witness-retry", str(record["witness_retry_budget"])]
     if record["moves"]:
         command.extend(["--moves", *(move["uci"] for move in record["moves"])])
     claim = record.get("draw_claim")
@@ -91,8 +95,7 @@ def verify_game(cli, record, run_id, pilot):
             require(actual.get("winner") == winner, "arşivlenen maçın kazananı uyuşmuyor")
 
 
-def create_game(cli, model_file, model_id, commit, run_id, pilot):
-    started = datetime.now(timezone.utc).isoformat()
+def play_segment(cli, model_file, pilot, history=()):
     command = [
         str(cli), "self-play", "--model", str(model_file), "--seed", str(PILOT_SEED), "--fen", pilot.initial_fen,
         "--max-plies", str(pilot.ply_limit), "--seconds", str(pilot.time_limit), "--exploration-percent", "10",
@@ -100,7 +103,14 @@ def create_game(cli, model_file, model_id, commit, run_id, pilot):
     ]
     if pilot.profile_timing:
         command.append("--profile-timing")
-    game = json.loads(subprocess.check_output(command, text=True, encoding="utf-8"))
+    if history:
+        command.extend(["--moves", *(move["uci"] for move in history)])
+    return json.loads(subprocess.check_output(command, text=True, encoding="utf-8"))
+
+
+def create_game(cli, model_file, model_id, commit, run_id, pilot):
+    started = datetime.now(timezone.utc).isoformat()
+    game = play_segment(cli, model_file, pilot)
     return {
         **game, "type": "game", "schema_version": 1,
         "run_id": run_id, "game_id": f"{run_id}:1:0", "ordinal": 1, "attempt": 0,
@@ -118,6 +128,16 @@ def verify_model(client, model):
     data = client.download_asset(model["asset_id"])
     require(len(data) == model["byte_count"] and hashlib.sha256(data).hexdigest() == model["sha256"],
             "arşivdeki başlangıç modelinin özeti uyuşmuyor")
+    return data
+
+
+def prepare_model(report, client, release, cli, path):
+    run_logged(report, [str(cli), "model", "init", "1", str(path)])
+    weights = path.read_bytes()
+    digest = hashlib.sha256(weights).hexdigest()
+    return {"model_id": f"wdl-v1-seed-1-{digest}", "sha256": digest, "byte_count": len(weights), "seed": "1",
+            "asset_id": attach_asset(client, release, f"model-{digest}.bwdl", weights,
+                                     content_type="application/octet-stream")}
 
 
 def restore_pilot(client, branch, cli, run_id, pilot, path):
@@ -152,10 +172,10 @@ def recover_attachment(client, release):
     return shard, records[0]
 
 
-def report_timing(report, record):
-    turns = [("yes", move["timing"]) for move in record["moves"]]
+def report_timing(report, record, start=0):
+    turns = [("yes", move["timing"]) for move in record["moves"][start:]]
     turns.append(("no", record["final_turn_timing"]))
-    for index, (played, timing) in enumerate(turns, start=1):
+    for index, (played, timing) in enumerate(turns, start=start + 1):
         values = " ".join(f"{field}={timing[field]}" for field in TIMING_FIELDS + RULE_TIMING_FIELDS)
         write_line(report, f"Bilge self-play pilot timing: turn={index} played={played} {values}\n")
 
@@ -169,13 +189,8 @@ def run_pilot(report, client, branch, cli, commit, root, pilot):
         release = release_for(client, pilot.tag, branch, name=pilot.tag,
                               body="Tek kaynak kaydı ve sıfır eğitim adımlı başlangıç modeli.")
         model_file = root / f"{pilot.tag}.bwdl"
-        run_logged(report, [str(cli), "model", "init", "1", str(model_file)])
-        weights = model_file.read_bytes()
-        digest = hashlib.sha256(weights).hexdigest()
-        model_id = f"wdl-v1-seed-1-{digest}"
-        model = {"model_id": model_id, "sha256": digest, "byte_count": len(weights), "seed": "1",
-                 "asset_id": attach_asset(client, release, f"model-{digest}.bwdl", weights,
-                                          content_type="application/octet-stream")}
+        model = prepare_model(report, client, release, cli, model_file)
+        model_id = model["model_id"]
 
         recovered = recover_attachment(client, release)
         if recovered is None:
@@ -209,8 +224,7 @@ def run_pilot(report, client, branch, cli, commit, root, pilot):
     return record
 
 
-def run_pilots(report, client, branch, cli, commit, root):
+def run_endgame(report, client, branch, cli, commit, root):
     endgame = run_pilot(report, client, branch, cli, commit, root, ENDGAME)
     require(endgame["status"] == "complete" and endgame["ply_count"] > 0,
             "oyunsonu denemesi doğrulanmış bir maç sonucu üretmedi")
-    run_pilot(report, client, branch, cli, commit, root, OPENING)
