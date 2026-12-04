@@ -102,7 +102,35 @@ bool shallow_mate(Position& position, Repetitions& repetitions, unsigned depth, 
     return false;
 }
 
-enum class WitnessSampling { full_move_list, first_legal_candidate, favor_promotion };
+enum class WitnessSampling { full_move_list, first_legal_candidate, favor_promotion, favor_tactics };
+
+bool play_tactical_witness_move(Position& position, std::mt19937& random, const std::vector<Move>& moves) {
+    unsigned total = 0;
+    std::vector<unsigned> weights;
+    weights.reserve(moves.size());
+    for (const auto move : moves) {
+        const bool capture = position.is_capture(move);
+        const auto undo = position.make_generated_move(move);
+        const bool check = position.in_check(position.turn());
+        if (check && !position.has_legal_move()) {
+            return true;
+        }
+        position.unmake_move(undo);
+        const auto weight = 1U + (capture ? 8U : 0U) + (check ? 6U : 0U) +
+            (move.promotion == PieceType::queen ? 24U : 0U);
+        weights.push_back(weight);
+        total += weight;
+    }
+    auto choice = random() % total;
+    for (std::size_t index = 0; index < moves.size(); ++index) {
+        if (choice < weights[index]) {
+            (void)position.make_generated_move(moves[index]);
+            return true;
+        }
+        choice -= weights[index];
+    }
+    throw std::logic_error("tactical mate witness did not choose a legal move");
+}
 
 bool play_sampled_move(Position& position, std::mt19937& random, WitnessSampling sampling) {
     if (sampling == WitnessSampling::first_legal_candidate) {
@@ -115,6 +143,9 @@ bool play_sampled_move(Position& position, std::mt19937& random, WitnessSampling
     if (sampling == WitnessSampling::full_move_list) {
         (void)position.make_generated_move(moves[random() % moves.size()]);
         return true;
+    }
+    if (sampling == WitnessSampling::favor_tactics) {
+        return play_tactical_witness_move(position, random, moves);
     }
     // Keep advances and promotions in these legal walks instead of letting
     // the many quiet moves in a mixed endgame dominate the sample.
@@ -1007,6 +1038,12 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     const bool sample_first = pawns.pawns_present && !pawns.pushes_blocked &&
         reserved_for_exact >= guided_limit + 2 * sample_limit;
     if (sample_first && witness_retry_budget != 0) {
+        // A short legal walk that favors checks and captures can end quickly
+        // in a crowded position. The existing proof receives its full budget.
+        auto tactical_budget = std::min(witness_retry_budget, std::size_t{384});
+        if (sampled_mate(position, repetitions, tactical_budget, 0x7639'aa21U, WitnessSampling::favor_tactics)) {
+            return MateReachability::possible;
+        }
         auto quick_budget = std::min(witness_retry_budget, std::size_t{4'096});
         if (sampled_mate(position, repetitions, quick_budget, 0x7c46'9a23U,
                 WitnessSampling::first_legal_candidate)) {
