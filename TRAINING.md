@@ -29,3 +29,13 @@ Yüklenmiş bir parça manifest yazılmadan kalırsa sonraki koşu eki doğrulay
 Raporun `self_play_games` alanı her maçın tohumunu, durma nedenini, sonucunu, yarım hamlelerini, geri alınan yükleme sayısını ve birikimli oyun süresini gösterir. `self_play_batch` alanı motor commit'ini, tamamlanma oranını, durma nedeni sayaçlarını ve toplam oyun süresini verir. Kural belirsizliği oluşursa konumun FEN'i Kaggle günlüğüne yazılır. `RUN_SELF_PLAY_PILOT = False` ile yalnız arşiv provası seçilebilir.
 
 Eğitim, Aşama 1 doğrulaması ve arşiv kurtarma denemesi tamamlandığında başlar. Erişim anahtarları Kaggle Secrets üzerinden okunur.
+
+## Aşama 5 pilot eğitim ve değerlendirme
+
+`phase5/training` dalından `kaggle/rules.ipynb` dosyasını içe aktarın. `SOURCE_REF` ve `RUN_PHASE5_PILOT` hazır gelir. CPU ve internet erişimiyle **Run All** çalıştırın. Özel arşiv okuması için `BILGE_ARCHIVE_READ_TOKEN`, mevcut `BILGE_ARCHIVE_TOKEN` veya `GITHUB_TOKEN` kullanılabilir. Varsayılan arşiv commit'i üç tamamlanmış maçın kaydını içerir.
+
+Pilot, sabit arşiv commit'indeki tamamlanmış `self_play` kayıtlarını ve ilk modelin doğrulanmış ağırlıklarını indirir. C++ her oyunu yeniden oynatır ve hamle öncesi konumları hamle sırasındaki tarafın kazanma, beraberlik ve kaybetme sonucuyla etiketler. Öğrenme oranı, karıştırma tohumu ve epoch sayısı rapora girer.
+
+Aday ve dondurulmuş başlangıç modeli, bağımsız tohumlarla üretilen aynı açılıştan iki renkte oynar. Eğitimde görülen konum anahtarları açılış seçiminden çıkarılır. İki model de aynı üç yarım hamlelik aramayı ve aynı kural bütçelerini kullanır. Rapor, iki renk de tamamlanırsa eşleşme skorunu hesaplar. Planlanan eşleşmelerin tamamı tamamlandığında tek taraflı %95 Hoeffding alt sınırı hesaplanır. Alt sınır %50'yi geçerse `learning_detected`, diğer durumlarda `inconclusive` yazılır.
+
+Varsayılan ayarlar bir epoch ve maç başına 45 saniyelik iki değerlendirme çifti çalıştırır. Bu ayarlar veri hattının kısa doğrulaması içindir. Kaggle çıktı dizini `baseline.bwdl`, `candidate.bwdl`, `training-games.tsv` ve veri, eğitim, değerlendirme ve model JSON raporlarını içerir. Değerlendirme maçlarının bölümü `evaluation_internal` olur.

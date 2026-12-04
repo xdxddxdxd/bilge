@@ -71,6 +71,12 @@ Yalnızca doğrulanan uzak kopya kalıcı yedektir. Kaggle tamamen kesilirse do�
 
 Onarılan bir maçta üst düzey `engine_commit` serinin ilk motor sürümünü gösterir. `segments` içindeki isteğe bağlı `engine_commit`, ilgili parçayı oynayan motor sürümünü belirtir. Alanı taşımayan eski parçalar serinin ilk motor sürümüyle oynanmıştır.
 
+## Aşama 5 pilot dosyaları
+
+`dataset.json`, arşiv commit'ini, seçilen tamamlanmış oyun kimliklerini, parça özetlerini ve eğitim dışa aktarımının SHA-256 özetini taşır. `training-games.tsv` bir türetilmiş dosyadır. İlk satırı `bilge-training-games-v1` olur. Sonraki her satırda başlangıç FEN'i, sonuç, bitiş nedeni, ölü konum bütçesi, ek mat arama bütçesi, varsa bildirilen hamle ve boşlukla ayrılmış koordinat hamleleri sekmeyle ayrılır. Bildirilen hamle alanı boşsa `-` kullanılır.
+
+`training.json` veri manifestine ve aday ağırlıklarına, `model.json` eğitim ve değerlendirme raporlarına SHA-256 ile bağlanır. `evaluation.json`, iki renkli eşleşmeleri ve yasal açılış geçmişlerini `evaluation_internal` bölümünde saklar. Eksik eşleşmelerin skoru `null` olur.
+
 ## Değişiklik ve uyumluluk
 
 İsteğe bağlı alanlar eklenebilir. Aynı sürümde mevcut alanın anlamı, ölçeği veya türü değişmez. Okuyucu tanımadığı isteğe bağlı alanları tolere eder. Zorunlu alan veya anlam değişikliği yeni şema sürümü ve sürüme özel okuyucu gerektirir. Ham dosyalar yerinde dönüştürülmez. Yeni biçim gerekirse eski dosyadan türetilir ve kaynak özetleri kaydedilir. Gelecekteki bir sürüm okunamıyorsa açık hata verilir.

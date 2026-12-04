@@ -5,7 +5,8 @@ find_package(Threads REQUIRED)
 option(CHESS_EXTENDED_TESTS "Enable deep Perft and endgame tests" OFF)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(chess src/position.cpp src/game.cpp src/notation.cpp src/search.cpp src/model.cpp src/self_play.cpp)
+add_library(chess src/position.cpp src/game.cpp src/notation.cpp src/search.cpp src/model.cpp src/self_play.cpp
+    src/training.cpp)
 target_include_directories(chess PUBLIC include)
 target_compile_features(chess PUBLIC cxx_std_20)
 add_executable(chess_cli src/main.cpp)

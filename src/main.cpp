@@ -2,6 +2,7 @@
 #include "chess/notation.hpp"
 #include "chess/search.hpp"
 #include "chess/self_play.hpp"
+#include "chess/training.hpp"
 
 #include <charconv>
 #include <chrono>
@@ -23,9 +24,9 @@ namespace {
 
 using namespace chess;
 
-template <class Integer>
-Integer read_number(std::string_view input, std::string_view field) {
-    Integer value{};
+template <class Number>
+Number read_number(std::string_view input, std::string_view field) {
+    Number value{};
     const auto [end, error] = std::from_chars(input.data(), input.data() + input.size(), value);
     if (error != std::errc{} || end != input.data() + input.size()) {
         throw std::invalid_argument("invalid " + std::string(field));
@@ -45,9 +46,11 @@ struct Options {
     std::size_t dead_budget = default_dead_budget;
     std::size_t witness_retry_budget = 0;
     bool verify_history = false;
+    bool show_position_key = false;
     std::vector<Move> moves;
     std::optional<Move> intended;
     std::optional<std::string_view> model;
+    std::optional<std::string_view> black_model;
     std::uint64_t seed = 1;
     std::size_t max_plies = 4;
     unsigned seconds = 60;
@@ -77,8 +80,12 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             options.intended = read_move(value());
         } else if (arg == "--verify-history" && command == "status") {
             options.verify_history = true;
+        } else if (arg == "--position-key" && command == "status") {
+            options.show_position_key = true;
         } else if (arg == "--model" && (command == "search" || command == "self-play")) {
             options.model = value();
+        } else if (arg == "--black-model" && command == "self-play") {
+            options.black_model = value();
         } else if (arg == "--seed" && command == "self-play") {
             options.seed = read_number<std::uint64_t>(value(), "seed");
         } else if (arg == "--max-plies" && command == "self-play") {
@@ -144,6 +151,9 @@ int show_status(Position position, const Options& options) {
     }
     std::cout << "status=" << termination_name(status.termination) << '\n';
     std::cout << "fen=" << game.position().fen() << '\n';
+    if (options.show_position_key) {
+        std::cout << "position_key=" << encoded_position_key(game.position()) << '\n';
+    }
     if (status.winner) {
         std::cout << "winner=" << (*status.winner == Color::white ? "white" : "black") << '\n';
     }
@@ -196,8 +206,7 @@ private:
     std::filesystem::path file_;
 };
 
-void initialize_model(std::uint64_t seed, const std::filesystem::path& target) {
-    const auto model = WdlModel::initialize(seed);
+void publish_model(const WdlModel& model, const std::filesystem::path& target) {
     const CheckpointStaging staging(target);
     const auto staged_file = staging.file();
     std::ofstream output(staged_file, std::ios::binary);
@@ -208,7 +217,36 @@ void initialize_model(std::uint64_t seed, const std::filesystem::path& target) {
     }
     // Publish the complete file only if the destination does not exist.
     std::filesystem::create_hard_link(staged_file, target);
+}
+
+void initialize_model(std::uint64_t seed, const std::filesystem::path& target) {
+    const auto model = WdlModel::initialize(seed);
+    publish_model(model, target);
     std::cout << "seed=" << model.seed() << "\ntraining_steps=" << model.training_steps() << '\n';
+}
+
+int train_model(const std::filesystem::path& baseline, const std::filesystem::path& games,
+    const std::filesystem::path& target, const TrainingOptions& options) {
+    auto model = read_model(baseline);
+    std::ifstream input(games);
+    if (!input) {
+        throw std::invalid_argument("cannot open training game export");
+    }
+    const auto report = train_games(model, input, options);
+    publish_model(model, target);
+    std::cout << "games=" << report.games << "\nexamples=" << report.examples
+              << "\nwin_examples=" << report.outcomes[static_cast<std::size_t>(Outcome::win)]
+              << "\ndraw_examples=" << report.outcomes[static_cast<std::size_t>(Outcome::draw)]
+              << "\nloss_examples=" << report.outcomes[static_cast<std::size_t>(Outcome::loss)]
+              << "\ntraining_steps=" << model.training_steps() << '\n'
+              << std::setprecision(std::numeric_limits<double>::max_digits10);
+    for (const auto loss : report.epoch_losses) {
+        std::cout << "epoch_loss=" << loss << '\n';
+    }
+    for (const auto& key : report.position_keys) {
+        std::cout << "position_key=" << key << '\n';
+    }
+    return 0;
 }
 
 int model_command(int argc, char** argv) {
@@ -228,7 +266,11 @@ int model_command(int argc, char** argv) {
         initialize_model(read_number<std::uint64_t>(argv[3], "model seed"), argv[4]);
         return 0;
     }
-    throw std::invalid_argument("use model init SEED FILE or model predict FILE [--fen FEN]");
+    if (argc == 9 && std::string_view(argv[2]) == "train") {
+        return train_model(argv[3], argv[4], argv[5], {read_number<std::size_t>(argv[6], "epoch count"),
+            read_number<double>(argv[7], "learning rate"), read_number<std::uint64_t>(argv[8], "shuffle seed")});
+    }
+    throw std::invalid_argument("see chess_cli --help for model init, predict and train");
 }
 
 int show_search(Position position, const Options& options) {
@@ -292,8 +334,11 @@ int show_self_play(Position position, const Options& options) {
     if (!options.model || options.max_plies == 0 || options.seconds == 0 || options.exploration_percent > 100) {
         throw std::invalid_argument("self-play requires a model, positive limits, and 0 to 100 percent exploration");
     }
-    const auto model = read_model(*options.model);
-    const Evaluator evaluate = [&model](const Position& leaf) { return model.search_score(leaf); };
+    const auto white = read_model(*options.model);
+    const auto black_checkpoint = options.black_model ? std::optional{read_model(*options.black_model)} : std::nullopt;
+    const auto& black = black_checkpoint ? *black_checkpoint : white;
+    const Evaluator evaluate_white = [&white](const Position& leaf) { return white.search_score(leaf); };
+    const Evaluator evaluate_black = [&black](const Position& leaf) { return black.search_score(leaf); };
     std::stop_source timelimit;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(options.seconds);
     std::jthread timer([&](std::stop_token stop) {
@@ -306,7 +351,7 @@ int show_self_play(Position position, const Options& options) {
         }
     });
     const auto epsilon = static_cast<double>(options.exploration_percent) / 100.0;
-    const auto result = play_self_game(std::move(position), evaluate, evaluate,
+    const auto result = play_self_game(std::move(position), evaluate_white, evaluate_black,
         {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget,
             options.profile_timing},
         timelimit.get_token(), options.moves);
@@ -402,7 +447,8 @@ void usage() {
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
-        << "chess_cli self-play --model FILE [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
+        << "chess_cli model train BASELINE GAMES.tsv CANDIDATE EPOCHS RATE SHUFFLE_SEED\n"
+        << "chess_cli self-play --model FILE [--black-model FILE] [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
         << "                    [--moves MOVE ...]  (max plies counts only new moves)\n"
         << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N] [--profile-timing]\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
