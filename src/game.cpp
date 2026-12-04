@@ -102,7 +102,7 @@ bool shallow_mate(Position& position, Repetitions& repetitions, unsigned depth, 
     return false;
 }
 
-enum class WitnessSampling { full_move_list, first_legal_candidate };
+enum class WitnessSampling { full_move_list, first_legal_candidate, favor_promotion };
 
 bool play_sampled_move(Position& position, std::mt19937& random, WitnessSampling sampling) {
     if (sampling == WitnessSampling::first_legal_candidate) {
@@ -112,8 +112,31 @@ bool play_sampled_move(Position& position, std::mt19937& random, WitnessSampling
     if (moves.empty()) {
         return false;
     }
-    (void)position.make_generated_move(moves[random() % moves.size()]);
-    return true;
+    if (sampling == WitnessSampling::full_move_list) {
+        (void)position.make_generated_move(moves[random() % moves.size()]);
+        return true;
+    }
+    // Keep advances and promotions in these legal walks instead of letting
+    // the many quiet moves in a mixed endgame dominate the sample.
+    const auto weight = [&](Move move) {
+        const auto pawn = position.piece_at(move.from).type == PieceType::pawn;
+        const auto queen_promotion = move.promotion == PieceType::queen;
+        return 1U + (pawn ? 3U : 0U) + (position.is_capture(move) ? 2U : 0U) + (queen_promotion ? 24U : 0U);
+    };
+    unsigned total = 0;
+    for (const auto move : moves) {
+        total += weight(move);
+    }
+    auto choice = random() % total;
+    for (const auto move : moves) {
+        const auto move_weight = weight(move);
+        if (choice < move_weight) {
+            (void)position.make_generated_move(move);
+            return true;
+        }
+        choice -= move_weight;
+    }
+    throw std::logic_error("weighted mate witness did not choose a legal move");
 }
 
 // Reproducible legal walks can find witnesses outside the shallow tree.
@@ -1051,6 +1074,13 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
         if (sampled_mate(position, repetitions, first, 0x89c3'17d2U) ||
             sampled_mate(position, repetitions, second, 0xb766'4a09U)) {
             return MateReachability::possible;
+        }
+        if (pawns.pawns_present) {
+            auto promotion_budget = std::min(witness_retry_budget, sample_limit);
+            if (sampled_mate(position, repetitions, promotion_budget, 0x8e1f'3a6dU,
+                    WitnessSampling::favor_promotion)) {
+                return MateReachability::possible;
+            }
         }
     }
     return explore(position, repetitions, exact_budget, false);

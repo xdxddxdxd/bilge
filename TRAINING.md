@@ -22,6 +22,8 @@ Not defterinin ilk kod hücresinde `SOURCE_REF` olarak doğrulanacak GitHub dal�
 
 `SOURCE_REF` çalıştırma kodunu, `PILOT_ENGINE_COMMIT` ise arşivdeki maçların motor sürümünü seçer. Not defteri varsayılan olarak ilk üç maçın `d05c676` motor sürümünü kullanır ve motor kaynaklarının bu sürümle eşleştiğini kontrol eder. `PILOT_ENGINE_COMMIT` boş bırakılırsa mevcut kaynak commit'iyle çalışır. Aynı motor sürümü, tohumu, maç sayısı ve yarım hamle sınırı aynı seriyi açar. Süre ayarı mevcut seri içinde değiştirilebilir. Kaggle oturumu kapanırsa yeni oturum aynı seriyle son doğrulanmış checkpoint'ten devam eder.
 
+`PILOT_REPAIR_GAME = 2`, arşivdeki ikinci maçı güncel kural motoruyla sürdürür. Not defterinin bu onarım koşusunda parça bütçesi 90 saniyeden başlar. Serinin kimliği ilk motor sürümüne bağlıdır. Her yeni parça, hamleleri oynayan motor commit'ini kendi üstverisine ekler. Başka bir seri başlatırken `PILOT_REPAIR_GAME` ve `PILOT_ENGINE_COMMIT` ayarlarını boş bırakın.
+
 Yüklenmiş bir parça manifest yazılmadan kalırsa sonraki koşu eki doğrulayıp manifesti tamamlar. En yeni checkpoint eksik veya bozuksa oturum önceki geçerli kayda döner ve sonraki ilerlemeyi yeni bir numarada saklar. Sonuçlanmış maçlar bir kez yayımlanır. Süre, hamle sınırı ve kural belirsizliği sonucunda duran maçlar `null` skorla arşivlenir. Bir maçtaki belirsizlik, serideki diğer maçların ilerlemesine engel olmaz.
 
 Raporun `self_play_games` alanı her maçın tohumunu, durma nedenini, sonucunu, yarım hamlelerini, geri alınan yükleme sayısını ve birikimli oyun süresini gösterir. `self_play_batch` alanı motor commit'ini, tamamlanma oranını, durma nedeni sayaçlarını ve toplam oyun süresini verir. `RUN_SELF_PLAY_PILOT = False` ile yalnız arşiv provası seçilebilir.

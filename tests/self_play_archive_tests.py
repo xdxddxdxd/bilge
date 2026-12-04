@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kaggle"))
 
 from github_storage import GitHubError
+from archive import read_shard_records
 from run_reported import collect_metrics
 from self_play_pilot import RULE_TIMING_FIELDS, TIMING_FIELDS
 from self_play_session import BatchProfile, run_batch
@@ -87,10 +88,11 @@ class RecoveryTests(unittest.TestCase):
         self.play = patch("self_play_session.play_segment", side_effect=scripted_segment).start()
         self.addCleanup(patch.stopall)
 
-    def run_pilot(self, segments=1):
+    def run_pilot(self, segments=1, *, repair=None):
         report = io.StringIO()
         with patch("sys.stdout", io.StringIO()):
-            run_batch(report, self.archive, "main", CLI, COMMIT, Path(self.root.name), self.profile, segments)
+            run_batch(report, self.archive, "main", CLI, COMMIT, Path(self.root.name), self.profile, segments,
+                      repair=repair)
         return collect_metrics(report.getvalue())
 
     def test_independent_jobs_and_idempotent_completion(self):
@@ -140,6 +142,34 @@ class RecoveryTests(unittest.TestCase):
         stalled, completed = self.run_pilot(segments=None)["self_play_games"]
         self.assertEqual((stalled["stop"], stalled["result"], stalled["checkpoint"]), ("no_progress", None, 3))
         self.assertEqual((completed["stop"], completed["result"]), ("complete", "0-1"))
+
+    def test_repair_resumes_checkpoint_in_same_series_and_records_new_engine(self):
+        self.profile = BatchProfile(games=2, segment_plies=1, segment_seconds=5)
+        first = self.run_pilot()
+        self.play.side_effect = lambda *args, **kwargs: {
+            "status": "aborted", "result": None, "termination": "rule_undetermined",
+            "moves": [], "final_turn_timing": TIMING,
+        }
+        self.run_pilot()
+        path = next(key for key in self.archive.files if key.endswith("/000002/checkpoints/000002.json"))
+        old_manifest = self.archive.files[path]
+        self.play.reset_mock()
+        self.run_pilot()
+        self.play.assert_not_called()
+
+        self.play.side_effect = scripted_segment
+        repair_commit = "b" * 40
+        repaired = self.run_pilot(segments=None, repair=(2, repair_commit))
+        self.assertEqual(repaired["self_play_batch"]["run_id"], first["self_play_batch"]["run_id"])
+        self.assertEqual(len(repaired["self_play_games"]), 1)
+        result = repaired["self_play_games"][0]
+        self.assertEqual((result["game"], result["checkpoint"], result["result"]), (2, 5, "0-1"))
+        self.assertEqual(self.archive.files[path], old_manifest)
+        final = json.loads(next(value for key, value in self.archive.files.items() if key.endswith("/game.json")))
+        record, = read_shard_records(self.archive.download_asset(final["asset_id"]))
+        self.assertEqual(record["engine_commit"], COMMIT)
+        self.assertEqual([segment["engine_commit"] for segment in record["segments"]],
+                         [COMMIT, COMMIT, repair_commit, repair_commit, repair_commit])
 
     def test_recovers_uploaded_checkpoint_without_replaying_segment(self):
         self.archive.interrupt_suffix = "/checkpoints/000001.json"

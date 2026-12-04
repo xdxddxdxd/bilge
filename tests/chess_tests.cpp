@@ -309,6 +309,13 @@ void game_rules() {
     require(capture_without_pawn.status().termination == Termination::dead_position,
         "a forced capture leaving bare kings proves the original position dead");
 
+    Game archived_branch(Position::from_fen("8/1p5k/3p4/4p2p/4P1n1/1PP3Pp/P5N1/B3K1N1 b - - 23 66"));
+    for (const auto input : {"h5h4", "g2h4", "g4f6"}) {
+        require(archived_branch.replay(move(input)), "the archived search branch must be legal");
+    }
+    require(archived_branch.status(default_dead_budget, 65'536).termination == Termination::ongoing,
+        "a mixed pawn and minor-piece position can reach mate after promotion");
+
     const auto promotion_endings = {
         "k7/8/8/8/8/8/7P/7K b - - 0 1",
         "k7/p7/8/8/8/8/8/7K w - - 0 1",

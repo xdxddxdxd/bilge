@@ -122,6 +122,7 @@ def main():
     parser.add_argument("--pilot-segments", type=int, default=1)
     parser.add_argument("--pilot-until-complete", action="store_true")
     parser.add_argument("--pilot-engine-commit")
+    parser.add_argument("--pilot-repair-game", type=int)
     args = parser.parse_args()
     if args.archive_repo and args.suite != "archive":
         parser.error("--archive-repo is only available for the archive suite")
@@ -133,6 +134,8 @@ def main():
         pilot_args.append("--pilot-until-complete")
     if args.pilot_engine_commit is not None:
         pilot_args.extend(["--pilot-engine-commit", args.pilot_engine_commit])
+    if args.pilot_repair_game is not None:
+        pilot_args.extend(["--pilot-repair-game", str(args.pilot_repair_game)])
 
     source = Path(__file__).resolve().parents[1]
     commit = source_commit(source)

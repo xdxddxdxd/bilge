@@ -113,14 +113,16 @@ def exercise_archive(report, cli, commit, root):
     return (shard, recovered_shard)
 
 
-def pilot_engine_commit(source, commit, requested):
+def pilot_engine_commit(source, commit, requested, *, repair=False):
     if requested is None:
+        require(not repair, "onarım için serinin ilk motor commit'i gerekli")
         return commit
     require(re.fullmatch(r"[0-9a-f]{40}", requested), "pilot için tam motor commit'i gerekli")
     engine_paths = ["CMakeLists.txt", "src", "include", "kaggle/self_play_pilot.py"]
+    compare_paths = [*engine_paths, ":(exclude)src/game.cpp"] if repair else engine_paths
     git = ["git", "-C", str(source), "diff", "--quiet"]
-    for revisions in ([requested, commit], [commit]):
-        result = subprocess.run([*git, *revisions, "--", *engine_paths], check=False)
+    for revisions, paths in (([requested, commit], compare_paths), ([commit], engine_paths)):
+        result = subprocess.run([*git, *revisions, "--", *paths], check=False)
         require(result.returncode == 0, "pilot motor commit'i alınamadı veya motor kaynakları mevcut sürümden farklı")
     return requested
 
@@ -137,22 +139,29 @@ def main():
     parser.add_argument("--pilot-segments", type=int, default=1, help="Maximum new checkpoints per game in this run")
     parser.add_argument("--pilot-until-complete", action="store_true", help="Continue each game until it ends or stalls")
     parser.add_argument("--pilot-engine-commit", help="Resume a series if its motor sources match this checkout")
+    parser.add_argument("--pilot-repair-game", type=int, help="Resume one archived game with the updated rule engine")
     args = parser.parse_args()
     if args.pilot and not args.archive_repo:
         parser.error("--pilot requires a private --archive-repo")
     if args.pilot and args.cli:
         parser.error("the pilot needs a Kaggle build with the full rule suite")
+    if args.pilot_repair_game is not None and not args.pilot:
+        parser.error("--pilot-repair-game requires --pilot")
     profile = BatchProfile(args.pilot_games, args.pilot_base_seed, args.pilot_plies, args.pilot_seconds)
     if args.pilot:
         try:
             profile.validate()
             require(args.pilot_segments > 0, "koşu başına parça sayısı pozitif olmalı")
+            require(args.pilot_repair_game is None or 1 <= args.pilot_repair_game <= profile.games,
+                    "onarım maç numarası seride yok")
         except ValueError as error:
             parser.error(str(error))
     source = Path(__file__).resolve().parents[1]
     commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     try:
-        engine_commit = pilot_engine_commit(source, commit, args.pilot_engine_commit) if args.pilot else commit
+        repair = args.pilot_repair_game is not None
+        engine_commit = pilot_engine_commit(source, commit, args.pilot_engine_commit, repair=repair) if args.pilot else commit
+        require(not repair or engine_commit != commit, "onarım için yeni bir motor sürümü gerekli")
     except ValueError as error:
         parser.error(str(error))
     workspace = source.parent
@@ -202,7 +211,9 @@ def main():
                     if args.pilot:
                         run_endgame(report, client, branch, cli, commit, root)
                         segment_limit = None if args.pilot_until_complete else args.pilot_segments
-                        run_batch(report, client, branch, cli, engine_commit, root, profile, segment_limit)
+                        repair_job = (args.pilot_repair_game, commit) if repair else None
+                        run_batch(report, client, branch, cli, engine_commit, root, profile, segment_limit,
+                                  repair=repair_job)
         except (ValueError, OSError, EOFError, subprocess.CalledProcessError, GitHubError) as error:
             write_line(report, f"Aşama 4 arşiv denemesi tamamlanmadı: {error}\n")
             return 1

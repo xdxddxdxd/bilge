@@ -41,6 +41,7 @@ class Job:
     ordinal: int
     commit: str
     profile: BatchProfile
+    repair_commit: str | None = None
 
     @property
     def seed(self):
@@ -79,12 +80,13 @@ def write_manifest(client, branch, path, data, message):
     return stored
 
 
-def load_model(report, client, branch, tag, run_id, settings, cli, root):
+def load_model(report, client, branch, tag, run_id, settings, cli, root, *, existing_only=False):
     path = f"self-play/{tag}/config.json"
     config = read_manifest(client, branch, path)
     model_file = root / f"{tag}.bwdl"
     identity = {"type": "self_play_batch", "schema_version": 1, "run_id": run_id, "settings": settings}
     if config is None:
+        require(not existing_only, "onarım için mevcut bir self-play serisi gerekli")
         release = release_for(client, tag, branch, name=tag, body="Bilge self-play serisinin başlangıç modeli.")
         model = prepare_model(report, client, release, cli, model_file)
         config = write_manifest(client, branch, path, {**identity, "model": model}, "Record Bilge self-play batch")
@@ -116,6 +118,7 @@ def verify_record(cli, record, model, job, number):
         require(type(segment["through_ply"]) is int and segment["from_ply"] == through
                 and through <= segment["through_ply"] <= record["ply_count"]
                 and segment["through_ply"] - through <= job.profile.segment_plies
+                and re.fullmatch(r"[0-9a-f]{40}", segment.get("engine_commit", job.commit))
                 and timestamp(segment["started_at"]) <= timestamp(segment["ended_at"]),
                 "devam kaydının hamle veya zaman aralıkları uyuşmuyor")
         through = segment["through_ply"]
@@ -191,7 +194,7 @@ def extend_game(cli, model_file, model, job, number, previous, parent):
         "segments": [*(previous["segments"] if previous else []),
                      {"from_ply": len(history), "through_ply": len(moves), "started_at": started,
                       "ended_at": ended, "time_limit_seconds": job.profile.segment_seconds,
-                      "termination": segment["termination"]}],
+                      "termination": segment["termination"], "engine_commit": job.repair_commit or job.commit}],
     }
 
 
@@ -249,14 +252,23 @@ def run_game(report, client, branch, cli, model_file, model, job, segment_limit)
         return game_metrics(job, record, number, 0, 0, 0, "complete")
 
     record, manifest, number = restore_latest(report, client, branch, cli, job, model)
+    if job.repair_commit is not None:
+        require(record is not None, "onarım için mevcut bir maç checkpoint'i gerekli")
     start = record["ply_count"] if record else 0
     used = recovered = 0
     timeout_retries = 0
     release = None
     stop = "segment_limit"
     while segment_limit is None or used < segment_limit:
-        if record and (record["status"] == "complete" or record["termination"] == "rule_undetermined"):
-            break
+        if record:
+            if record["status"] == "complete":
+                break
+            last_engine = record["segments"][-1].get("engine_commit", job.commit)
+            if record["termination"] == "rule_undetermined" and (
+                    job.repair_commit is None or last_engine == job.repair_commit):
+                break
+            require(last_engine == job.commit or job.repair_commit is not None,
+                    "bu maçın devamı için onarım motoru gerekli")
         if release is None:
             release = release_for(client, job.release_tag, branch, name=job.release_tag,
                                   body="Bilge self-play maçının devam kayıtları.")
@@ -308,7 +320,7 @@ def game_metrics(job, record, checkpoint, added, segments, recovered, stop):
             "recovered_uploads": recovered, "play_seconds": round(active_seconds, 2)}
 
 
-def run_batch(report, client, branch, cli, commit, root, profile, segment_limit):
+def run_batch(report, client, branch, cli, commit, root, profile, segment_limit, *, repair=None):
     profile.validate()
     require(segment_limit is None or segment_limit > 0, "koşu başına parça sayısı pozitif olmalı")
     settings = {**asdict(profile), "engine_commit": commit, "initial_fen": OPENING.initial_fen,
@@ -318,10 +330,18 @@ def run_batch(report, client, branch, cli, commit, root, profile, segment_limit)
     fingerprint = hashlib.sha256(json_bytes(settings)).hexdigest()[:12]
     tag = f"bilge-self-play-v2-{commit[:12]}-{fingerprint}"
     run_id = str(uuid5(NAMESPACE_URL, f"https://github.com/{client.repository}/{tag}"))
-    model_file, model = load_model(report, client, branch, tag, run_id, settings, cli, root)
     rows = []
-    for ordinal in range(1, profile.games + 1):
-        job = Job(tag, run_id, ordinal, commit, profile)
+    ordinals = range(1, profile.games + 1)
+    repair_commit = None
+    if repair is not None:
+        ordinal, repair_commit = repair
+        require(ordinal in ordinals and re.fullmatch(r"[0-9a-f]{40}", repair_commit) and repair_commit != commit,
+                "onarım maç numarası veya motor sürümü geçersiz")
+        ordinals = (ordinal,)
+    model_file, model = load_model(report, client, branch, tag, run_id, settings, cli, root,
+                                   existing_only=repair is not None)
+    for ordinal in ordinals:
+        job = Job(tag, run_id, ordinal, commit, profile, repair_commit)
         row = run_game(report, client, branch, cli, model_file, model, job, segment_limit)
         rows.append(row)
         write_line(report, "Bilge self-play game " + json_bytes(row).decode("utf-8"))
@@ -332,4 +352,6 @@ def run_batch(report, client, branch, cli, commit, root, profile, segment_limit)
                "completed": completed, "completion_rate": completed / len(rows),
                "stop_counts": dict(Counter(row["stop"] for row in rows)),
                "total_play_seconds": round(sum(row["play_seconds"] for row in rows), 2)}
+    if repair_commit is not None:
+        summary.update(repair_game=ordinal, repair_engine_commit=repair_commit)
     write_line(report, "Bilge self-play batch " + json_bytes(summary).decode("utf-8"))
