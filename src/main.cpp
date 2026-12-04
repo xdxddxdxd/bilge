@@ -56,6 +56,7 @@ struct Options {
     unsigned seconds = 60;
     unsigned exploration_percent = 10;
     bool profile_timing = false;
+    std::size_t progress_every = 0;
 };
 
 Options parse_options(int argc, char** argv, int first, std::string_view command) {
@@ -96,6 +97,8 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             options.exploration_percent = read_number<unsigned>(value(), "exploration percentage");
         } else if (arg == "--profile-timing" && command == "self-play") {
             options.profile_timing = true;
+        } else if (arg == "--progress-every" && command == "self-play") {
+            options.progress_every = read_number<std::size_t>(value(), "progress interval");
         } else if (arg == "--moves" && (command == "status" || command == "search" || command == "self-play")) {
             const auto previous = options.moves.size();
             while (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
@@ -331,8 +334,8 @@ void write_timing(const SelfPlayTiming& timing) {
 }
 
 int show_self_play(Position position, const Options& options) {
-    if (!options.model || options.max_plies == 0 || options.seconds == 0 || options.exploration_percent > 100) {
-        throw std::invalid_argument("self-play requires a model, positive limits, and 0 to 100 percent exploration");
+    if (!options.model || options.max_plies == 0 || options.exploration_percent > 100) {
+        throw std::invalid_argument("self-play requires a model, a positive ply limit, and 0 to 100 percent exploration");
     }
     const auto white = read_model(*options.model);
     const auto black_checkpoint = options.black_model ? std::optional{read_model(*options.black_model)} : std::nullopt;
@@ -340,21 +343,33 @@ int show_self_play(Position position, const Options& options) {
     const Evaluator evaluate_white = [&white](const Position& leaf) { return white.search_score(leaf); };
     const Evaluator evaluate_black = [&black](const Position& leaf) { return black.search_score(leaf); };
     std::stop_source timelimit;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(options.seconds);
-    std::jthread timer([&](std::stop_token stop) {
-        std::mutex mutex;
-        std::unique_lock guard(mutex);
-        std::condition_variable_any condition;
-        condition.wait_until(guard, stop, deadline, [] { return false; });
-        if (!stop.stop_requested()) {
-            timelimit.request_stop();
-        }
-    });
+    std::jthread timer;
+    if (options.seconds != 0) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(options.seconds);
+        timer = std::jthread([&timelimit, deadline](std::stop_token stop) {
+            std::mutex mutex;
+            std::unique_lock guard(mutex);
+            std::condition_variable_any condition;
+            condition.wait_until(guard, stop, deadline, [] { return false; });
+            if (!stop.stop_requested()) {
+                timelimit.request_stop();
+            }
+        });
+    }
+    SelfPlayProgress progress;
+    if (options.progress_every != 0) {
+        progress = [&options](std::size_t ply, Move move) {
+            if (ply % options.progress_every == 0) {
+                std::cerr << "Self-play progress: " << ply << '/' << options.max_plies
+                          << " new plies, last move " << coordinate(move) << '\n';
+            }
+        };
+    }
     const auto epsilon = static_cast<double>(options.exploration_percent) / 100.0;
     const auto result = play_self_game(std::move(position), evaluate_white, evaluate_black,
         {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget,
             options.profile_timing},
-        timelimit.get_token(), options.moves);
+        timelimit.get_token(), options.moves, progress);
     timer.request_stop();
 
     std::cout << "{\"status\":\"";
@@ -451,6 +466,7 @@ void usage() {
         << "chess_cli self-play --model FILE [--black-model FILE] [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
         << "                    [--moves MOVE ...]  (max plies counts only new moves)\n"
         << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N] [--profile-timing]\n"
+        << "                    [--progress-every N]  (prints progress to stderr; --seconds 0 disables the timer)\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
 }
 

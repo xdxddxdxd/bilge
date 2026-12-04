@@ -31,7 +31,8 @@ Move explore_move(const Position& position, std::mt19937_64& random) {
 } // namespace
 
 SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Evaluator& black,
-    const SelfPlayOptions& options, std::stop_token stop, std::span<const Move> prefix) {
+    const SelfPlayOptions& options, std::stop_token stop, std::span<const Move> prefix,
+    const SelfPlayProgress& progress) {
     if (!std::isfinite(options.epsilon) || options.epsilon < 0.0 || options.epsilon > 1.0) {
         throw std::invalid_argument("self-play epsilon must be between zero and one");
     }
@@ -119,6 +120,9 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
             throw std::logic_error("self-play could not apply its selected move");
         }
         moves.push_back({move, explore, search_nodes, finish_timing()});
+        if (progress) {
+            progress(moves.size(), move);
+        }
     }
 }
 

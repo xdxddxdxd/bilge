@@ -141,7 +141,8 @@ def main():
     parser.add_argument("--eval-seed", type=int, default=EvaluationOptions.opening_seed)
     parser.add_argument("--eval-opening-plies", type=int, default=EvaluationOptions.opening_plies)
     parser.add_argument("--eval-plies", type=int, default=EvaluationOptions.max_plies)
-    parser.add_argument("--eval-seconds", type=int, default=EvaluationOptions.seconds_per_game)
+    parser.add_argument("--eval-seconds", type=int, default=EvaluationOptions.seconds_per_game,
+                        help="Seconds per evaluation game; 0 disables the match timer")
     parser.add_argument("--github", action="store_true", help="Publish the JSON reports to the private archive")
     args = parser.parse_args()
     try:

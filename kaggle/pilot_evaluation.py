@@ -22,15 +22,16 @@ class EvaluationOptions:
     opening_seed: int = 202612050001
     opening_plies: int = 4
     max_plies: int = 512
-    seconds_per_game: int = 45
+    seconds_per_game: int = 0
 
     def validate(self):
-        require(self.pairs > 0 and self.opening_plies > 0 and self.max_plies > 0 and self.seconds_per_game > 0,
-                "Evaluation counts, plies and time limit must be positive")
+        require(self.pairs > 0 and self.opening_plies > 0 and self.max_plies > 0,
+                "Evaluation counts and plies must be positive")
+        require(self.seconds_per_game >= 0, "Evaluation time limit must be zero or positive")
         require(0 <= self.opening_seed <= 2**64 - 32 * self.pairs, "Invalid evaluation seed range")
 
 
-def play(cli, white, black, seed, plies, seconds, exploration, moves=(), *, profile_timing=False):
+def play(cli, white, black, seed, plies, seconds, exploration, moves=(), *, profile_timing=False, progress_every=0):
     command = [str(cli), "self-play", "--model", str(white), "--seed", str(seed), "--max-plies", str(plies),
                "--seconds", str(seconds), "--exploration-percent", str(exploration),
                "--dead-budget", str(DEAD_BUDGET), "--witness-retry", str(WITNESS_BUDGET)]
@@ -38,6 +39,8 @@ def play(cli, white, black, seed, plies, seconds, exploration, moves=(), *, prof
         command.extend(["--black-model", str(black)])
     if profile_timing:
         command.append("--profile-timing")
+    if progress_every:
+        command.extend(["--progress-every", str(progress_every)])
     if moves:
         command.extend(["--moves", *moves])
     return json.loads(subprocess.check_output(command, text=True, encoding="utf-8"))
@@ -89,8 +92,10 @@ def play_match(cli, run_id, ordinal, opening, candidate_color, players, options)
     started_at = datetime.now(timezone.utc).isoformat()
     started = time.perf_counter()
     white, black = (players[color][0] for color in ("white", "black"))
+    time_limit = f"{options.seconds_per_game}s limit" if options.seconds_per_game else "no match timer"
+    print(f"Evaluation game {ordinal}/{2 * options.pairs}, candidate {candidate_color}, {time_limit}", flush=True)
     result = play(cli, white, black, int(opening["seed"]), options.max_plies, options.seconds_per_game, 0,
-                  opening["moves"], profile_timing=True)
+                  opening["moves"], profile_timing=True, progress_every=8)
     moves = [{"uci": move} for move in opening["moves"]] + result["moves"]
     game = {**result, "type": "game", "schema_version": 1, "partition": "evaluation_internal",
             "game_id": f"{run_id}:{ordinal}:0", "run_id": run_id, "ordinal": ordinal, "attempt": 0,
@@ -133,6 +138,8 @@ def evaluate(cli, source_commit, run_id, baseline, candidate, options, training_
             game["engine_commit"] = source_commit
             validate_game(game)
             game["candidate_score"] = candidate_score(game["result"], candidate_color)
+            print(f"Evaluation game {ordinal} ended at {game['ply_count']} plies: {game['termination']} "
+                  f"({game['result'] or 'no score'})", flush=True)
             games.append(game)
         scores = [game["candidate_score"] for game in games]
         pairs.append({"pair": index, "opening": opening, "games": games,
@@ -142,5 +149,6 @@ def evaluate(cli, source_commit, run_id, baseline, candidate, options, training_
             "run_id": run_id, "engine_commit": source_commit, "baseline_model_id": baseline[1],
             "candidate_model_id": candidate[1], "settings": {**asdict(options), "opening_seed": str(options.opening_seed),
                 "search_depth": SEARCH_DEPTH, "dead_budget": DEAD_BUDGET, "witness_retry_budget": WITNESS_BUDGET,
-                "opening_exploration_percent": 100, "match_exploration_percent": 0, "profile_timing": True},
+                "opening_exploration_percent": 100, "match_exploration_percent": 0, "profile_timing": True,
+                "time_limit_enabled": options.seconds_per_game > 0},
             "pairs": pairs, "summary": paired_summary(pairs)}

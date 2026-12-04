@@ -141,7 +141,7 @@ class PilotTests(unittest.TestCase):
             output.mkdir()
             args = SimpleNamespace(archive_commit=ARCHIVE_COMMIT, series=[SERIES], baseline_series=None,
                                    epochs=2, rate=0.01, shuffle_seed=5, eval_pairs=1, eval_seed=700,
-                                   eval_opening_plies=4, eval_plies=1, eval_seconds=3, cli=CLI)
+                                   eval_opening_plies=4, eval_plies=1, eval_seconds=0, cli=CLI)
             run_id = str(uuid4())
             with patch("run_phase5.source_commit", return_value=SOURCE_COMMIT):
                 manifest = run_pilot(CLI, SOURCE, output, run_id, archive, args)
@@ -149,6 +149,8 @@ class PilotTests(unittest.TestCase):
             self.assertEqual((stats["games"], stats["examples"], stats["training_steps"]), (2, 5, 10))
             self.assertEqual([stats[f"{name}_examples"] for name in ("win", "draw", "loss")], [2, 1, 2])
             evaluation = json.loads((output / "evaluation.json").read_bytes())
+            self.assertFalse(evaluation["settings"]["time_limit_enabled"])
+            self.assertEqual(evaluation["settings"]["seconds_per_game"], 0)
             pair, = evaluation["pairs"]
             self.assertEqual([game["candidate_color"] for game in pair["games"]], ["white", "black"])
             self.assertEqual([game["players"]["white"]["model_id"] for game in pair["games"]],
@@ -186,6 +188,18 @@ class PilotTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("does not match", bad.stderr)
             self.assertFalse(rejected.exists())
+
+    def test_no_timer_can_play_to_checkmate_with_progress(self):
+        with TemporaryDirectory() as work:
+            checkpoint = Path(work) / "baseline.bwdl"
+            subprocess.run([str(CLI), "model", "init", "1", str(checkpoint)], check=True, capture_output=True)
+            match = subprocess.run([str(CLI), "self-play", "--model", str(checkpoint), "--seconds", "0",
+                                    "--max-plies", "1", "--progress-every", "1", "--exploration-percent", "0",
+                                    "--fen", "7k/5K2/8/6Q1/8/8/8/8 w - - 0 1"],
+                                   check=True, capture_output=True, text=True)
+            game = json.loads(match.stdout)
+            self.assertEqual((game["termination"], game["result"], len(game["moves"])), ("checkmate", "1-0", 1))
+            self.assertIn("1/1 new plies", match.stderr)
 
 
 if __name__ == "__main__":
