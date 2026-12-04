@@ -56,6 +56,7 @@ class Position {
 public:
     static Position from_fen(std::string_view fen = initial_fen);
     [[nodiscard]] std::string fen() const;
+    [[nodiscard]] Position flipped_colors() const;
 
     [[nodiscard]] Color turn() const { return turn_; }
     [[nodiscard]] Piece piece_at(Square square) const { return board_.at(square); }

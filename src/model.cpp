@@ -126,6 +126,18 @@ int WdlModel::search_score(const Position& position) const {
     return static_cast<int>(std::lround(1000.0 * (wdl.win - wdl.loss)));
 }
 
+double WdlModel::ForwardPass::cross_entropy(std::size_t target) const {
+    return (max_logit - logits[target]) + std::log(exp_sum);
+}
+
+double WdlModel::cross_entropy(const Position& position, Outcome target) const {
+    const auto index = static_cast<std::size_t>(target);
+    if (index >= output_size) {
+        throw std::invalid_argument("cross-entropy requires a valid outcome");
+    }
+    return forward(encode(position)).cross_entropy(index);
+}
+
 double WdlModel::train_sample(const Position& position, Outcome target, double learning_rate) {
     const auto target_index = static_cast<std::size_t>(target);
     if (target_index >= output_size || !std::isfinite(learning_rate) || learning_rate <= 0.0) {
@@ -159,7 +171,7 @@ double WdlModel::train_sample(const Position& position, Outcome target, double l
         updated[offset + input_size] -= learning_rate * gradient;
     }
 
-    const auto loss = (pass.max_logit - pass.logits[target_index]) + std::log(pass.exp_sum);
+    const auto loss = pass.cross_entropy(target_index);
     if (!std::isfinite(loss) || !std::ranges::all_of(updated, [](double value) { return std::isfinite(value); })) {
         throw std::runtime_error("non-finite model update");
     }

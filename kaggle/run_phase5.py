@@ -40,22 +40,48 @@ def publish_reports(client, output, run_id):
     print(f"GitHub pilot reports https://github.com/{client.repository}/tree/{REPORT_BRANCH}/{directory}", flush=True)
 
 
-def train(cli, baseline, dataset, candidate, epochs, rate, seed):
+def train(cli, baseline, dataset, candidate, epochs, rate, seed, *, compare_recipes=False):
     command = [str(cli), "model", "train", str(baseline), str(dataset), str(candidate), str(epochs), str(rate), str(seed)]
+    if compare_recipes:
+        command.append("--compare-recipes")
     output = subprocess.check_output(command, text=True, encoding="utf-8")
-    scalars, losses, positions = {}, [], set()
+    scalars, losses, positions, folds = {}, [], set(), []
     for line in output.splitlines():
         key, value = line.split("=", 1)
         if key == "epoch_loss":
             losses.append(float(value))
         elif key == "position_key":
             positions.add(value)
+        elif key == "recipe":
+            scalars[key] = value
+        elif key == "validation_fold":
+            fold, games, examples, baseline_loss, uniform_loss, balanced_loss = value.split(",")
+            folds.append({"fold": int(fold), "games": int(games), "examples": int(examples),
+                          "frozen_baseline_loss": float(baseline_loss), "uniform_loss": float(uniform_loss),
+                          "game_balanced_color_flip_loss": float(balanced_loss)})
         else:
             scalars[key] = int(value)
     require(len(losses) == epochs and all(math.isfinite(loss) and loss >= 0 for loss in losses),
             "Invalid epoch losses reported by C++ training")
-    require(scalars["training_steps"] == scalars["examples"] * epochs and positions,
+    updates = scalars.get("updates_per_epoch", scalars["examples"])
+    require(scalars["training_steps"] == updates * epochs and positions,
             "Invalid training step or position count")
+    if compare_recipes:
+        recipe = scalars["recipe"]
+        require(recipe in {"uniform", "game_balanced_color_flip"} and
+                updates == scalars["examples"] * (2 if recipe == "game_balanced_color_flip" else 1),
+                "Invalid recipe or update count")
+        require(0 < scalars["unique_archive_positions"] <= len(positions), "Invalid archive position count")
+        validation = {"method": "game_grouped_cross_entropy", "folds": folds,
+                      "selection": "held_out_game_loss" if len(folds) >= 2 else "insufficient_validation"}
+        if folds:
+            games = sum(fold["games"] for fold in folds)
+            loss_keys = ("frozen_baseline_loss", "uniform_loss", "game_balanced_color_flip_loss")
+            require(all(fold["games"] > 0 and fold["examples"] >= fold["games"] and
+                        all(math.isfinite(fold[key]) and fold[key] >= 0 for key in loss_keys) for fold in folds),
+                    "Invalid held-out game losses")
+            validation.update({key: sum(fold[key] * fold["games"] for fold in folds) / games for key in loss_keys})
+        scalars["validation"] = validation
     return {**scalars, "unique_positions": len(positions), "epoch_losses": losses}, positions
 
 
@@ -86,13 +112,20 @@ def run_pilot(cli, source, output, run_id, client, args):
     print(f"Training on {len(dataset.games)} archived games", flush=True)
     started_at = datetime.now(timezone.utc).isoformat()
     started = time.perf_counter()
-    stats, training_positions = train(cli, baseline, dataset_file, candidate, args.epochs, args.rate, args.shuffle_seed)
+    stats, training_positions = train(cli, baseline, dataset_file, candidate, args.epochs, args.rate, args.shuffle_seed,
+                                      compare_recipes=True)
     require(stats["games"] == len(dataset.games)
             and stats["examples"] == sum(game["ply_count"] for game in dataset.games)
             and stats["examples"] == sum(stats[key] for key in ("win_examples", "draw_examples", "loss_examples")),
             "C++ training counts do not match the frozen dataset")
     candidate_sha = hashlib.sha256(candidate.read_bytes()).hexdigest()
     require(candidate_sha != baseline_info["sha256"], "Candidate must have a different checkpoint from the baseline")
+    validation = stats["validation"]
+    print(f"Training recipe {stats['recipe']} · {len(validation['folds'])} held-out folds", flush=True)
+    if validation["folds"]:
+        print(f"Held-out loss · frozen {validation['frozen_baseline_loss']:.4f} · "
+              f"uniform {validation['uniform_loss']:.4f} · "
+              f"game-balanced {validation['game_balanced_color_flip_loss']:.4f}", flush=True)
     candidate_id = f"wdl-v1-sha256-{candidate_sha}"
     training = {"type": "pilot_training", "schema_version": 1, "run_id": run_id, "engine_commit": commit,
                 "engine_sha256": hashlib.sha256(cli.read_bytes()).hexdigest(), "source_worktree_dirty": bool(source_changes.strip()),

@@ -243,6 +243,15 @@ int train_model(const std::filesystem::path& baseline, const std::filesystem::pa
               << "\nloss_examples=" << report.outcomes[static_cast<std::size_t>(Outcome::loss)]
               << "\ntraining_steps=" << model.training_steps() << '\n'
               << std::setprecision(std::numeric_limits<double>::max_digits10);
+    if (options.compare_recipes) {
+        std::cout << "recipe=" << (report.balanced ? "game_balanced_color_flip" : "uniform")
+                  << "\nupdates_per_epoch=" << report.updates_per_epoch
+                  << "\nunique_archive_positions=" << report.unique_archive_positions << '\n';
+        for (const auto& fold : report.validation) {
+            std::cout << "validation_fold=" << fold.fold << ',' << fold.games << ',' << fold.examples << ','
+                      << fold.baseline_loss << ',' << fold.uniform_loss << ',' << fold.balanced_loss << '\n';
+        }
+    }
     for (const auto loss : report.epoch_losses) {
         std::cout << "epoch_loss=" << loss << '\n';
     }
@@ -269,9 +278,11 @@ int model_command(int argc, char** argv) {
         initialize_model(read_number<std::uint64_t>(argv[3], "model seed"), argv[4]);
         return 0;
     }
-    if (argc == 9 && std::string_view(argv[2]) == "train") {
+    const bool compare_recipes = argc == 10 && std::string_view(argv[9]) == "--compare-recipes";
+    if ((argc == 9 || compare_recipes) && std::string_view(argv[2]) == "train") {
         return train_model(argv[3], argv[4], argv[5], {read_number<std::size_t>(argv[6], "epoch count"),
-            read_number<double>(argv[7], "learning rate"), read_number<std::uint64_t>(argv[8], "shuffle seed")});
+            read_number<double>(argv[7], "learning rate"), read_number<std::uint64_t>(argv[8], "shuffle seed"),
+            compare_recipes});
     }
     throw std::invalid_argument("see chess_cli --help for model init, predict and train");
 }
@@ -462,7 +473,7 @@ void usage() {
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
-        << "chess_cli model train BASELINE GAMES.tsv CANDIDATE EPOCHS RATE SHUFFLE_SEED\n"
+        << "chess_cli model train BASELINE GAMES.tsv CANDIDATE EPOCHS RATE SHUFFLE_SEED [--compare-recipes]\n"
         << "chess_cli self-play --model FILE [--black-model FILE] [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
         << "                    [--moves MOVE ...]  (max plies counts only new moves)\n"
         << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N] [--profile-timing]\n"

@@ -148,8 +148,16 @@ class PilotTests(unittest.TestCase):
             with patch("run_phase5.source_commit", return_value=SOURCE_COMMIT):
                 manifest = run_pilot(CLI, SOURCE, output, run_id, archive, args)
             stats = json.loads((output / "training.json").read_bytes())["metrics"]
-            self.assertEqual((stats["games"], stats["examples"], stats["training_steps"]), (2, 5, 10))
+            self.assertEqual((stats["games"], stats["examples"]), (2, 5))
+            self.assertEqual(stats["training_steps"], stats["updates_per_epoch"] * args.epochs)
             self.assertEqual([stats[f"{name}_examples"] for name in ("win", "draw", "loss")], [2, 1, 2])
+            self.assertEqual(stats["validation"]["selection"], "held_out_game_loss")
+            self.assertEqual([fold["examples"] for fold in stats["validation"]["folds"]], [4, 1])
+            self.assertEqual(stats["unique_positions"], 2 * stats["unique_archive_positions"])
+            validation = stats["validation"]
+            expected_recipe = ("game_balanced_color_flip"
+                               if validation["game_balanced_color_flip_loss"] < validation["uniform_loss"] else "uniform")
+            self.assertEqual(stats["recipe"], expected_recipe)
             evaluation = json.loads((output / "evaluation.json").read_bytes())
             self.assertFalse(evaluation["settings"]["time_limit_enabled"])
             self.assertEqual(evaluation["settings"]["seconds_per_game"], 0)
@@ -176,7 +184,8 @@ class PilotTests(unittest.TestCase):
                              [(f"reports/kaggle/phase5/{run_id}/{name}", REPORT_BRANCH, (output / name).read_bytes())
                               for name in REPORT_FILES])
             repeat = root / "repeat.bwdl"
-            actual, training_positions = train(CLI, checkpoint, output / "training-games.tsv", repeat, 2, 0.01, 5)
+            actual, training_positions = train(CLI, checkpoint, output / "training-games.tsv", repeat, 2, 0.01, 5,
+                                               compare_recipes=True)
             self.assertEqual(actual, stats)
             self.assertNotIn(pair["opening"]["position_key"], training_positions)
             self.assertEqual(repeat.read_bytes(), (output / "candidate.bwdl").read_bytes())
@@ -190,6 +199,22 @@ class PilotTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("does not match", bad.stderr)
             self.assertFalse(rejected.exists())
+
+    def test_cross_validation_excludes_positions_shared_between_games(self):
+        archive = PilotArchive()
+        archive.put_game(SERIES, fool_mate())
+        reordered = {**fool_mate(2), "moves": [{"uci": move} for move in ("g2g4", "e7e5", "f2f3", "d8h4")]}
+        archive.put_game(SERIES, reordered)
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            checkpoint = root / "baseline.bwdl"
+            games = root / "games.tsv"
+            subprocess.run([str(CLI), "model", "init", "1", str(checkpoint)], check=True, capture_output=True)
+            games.write_bytes(export_games(load_dataset(archive, ARCHIVE_COMMIT, [SERIES])))
+            stats, _ = train(CLI, checkpoint, games, root / "candidate.bwdl", 1, 0.01, 5, compare_recipes=True)
+            self.assertEqual(stats["examples"], 8)
+            self.assertEqual(stats["unique_archive_positions"], 6)
+            self.assertEqual([fold["examples"] for fold in stats["validation"]["folds"]], [2, 2])
 
     def test_no_timer_can_play_to_checkmate_with_progress(self):
         with TemporaryDirectory() as work:

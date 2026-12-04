@@ -30,6 +30,7 @@ public:
     [[nodiscard]] std::uint64_t training_steps() const { return training_steps_; }
     [[nodiscard]] Wdl predict(const Position& position) const;
     [[nodiscard]] int search_score(const Position& position) const;
+    [[nodiscard]] double cross_entropy(const Position& position, Outcome target) const;
 
     // One SGD update with cross-entropy and a side-to-move outcome label.
     // Returns the loss before the update. A failed update leaves the model intact.
@@ -52,6 +53,8 @@ private:
         Output probabilities;
         double max_logit;
         double exp_sum;
+
+        [[nodiscard]] double cross_entropy(std::size_t target) const;
     };
 
     explicit WdlModel(std::uint64_t seed);

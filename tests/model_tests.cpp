@@ -121,6 +121,11 @@ void input_features() {
     verify(773 + square_at(3, 5), "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2",
         "4k3/8/8/3pP3/8/8/8/4K3 w - - 0 2");
     verify(837, "4k3/8/8/8/8/8/8/4K3 w - - 149 1", "4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+
+    const auto original = Position::from_fen("r3k2r/8/8/3pP3/8/8/8/R3K2R w Kq d6 0 2");
+    const auto flipped = original.flipped_colors();
+    require(flipped.fen() == "r3k2r/8/8/8/3Pp3/8/8/R3K2R b Qk d3 0 2" &&
+        flipped.flipped_colors() == original, "color flip must preserve en passant, castling and counters");
 }
 
 void numerical_update() {
@@ -128,7 +133,10 @@ void numerical_update() {
     auto extreme = zero_checkpoint();
     set_parameter(extreme, output_start + 16, 1000.0);
     set_parameter(extreme, output_start + 33, -1000.0);
-    require(read(extreme).predict(position) == Wdl{1.0, 0.0, 0.0}, "softmax must handle large logits");
+    const auto sharp = read(extreme);
+    require(sharp.predict(position) == Wdl{1.0, 0.0, 0.0}, "softmax must handle large logits");
+    require(sharp.cross_entropy(position, Outcome::draw) == 2000.0,
+        "validation loss must stay finite when the target probability underflows");
 
     auto model = WdlModel::initialize(1);
     const auto before = checkpoint(model);

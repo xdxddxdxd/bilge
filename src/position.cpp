@@ -254,6 +254,24 @@ bool Position::has_castling_right(Color color, bool king_side) const {
     return (rights_ & rights_bits[offset]) != 0;
 }
 
+Position Position::flipped_colors() const {
+    const auto flip_rank = [](Square square) { return square_at(file_of(square), 7 - rank_of(square)); };
+    auto flipped = *this;
+    for (Square square = 0; square < no_square; ++square) {
+        auto piece = board_[square];
+        if (piece.type != PieceType::none) {
+            piece.color = opponent(piece.color);
+        }
+        flipped.board_[flip_rank(square)] = piece;
+    }
+    flipped.kings_ = {flip_rank(kings_[1]), flip_rank(kings_[0])};
+    flipped.turn_ = opponent(turn_);
+    flipped.rights_ = static_cast<std::uint8_t>(((rights_ & (white_short | white_long)) << 2) |
+        ((rights_ & (black_short | black_long)) >> 2));
+    flipped.en_passant_ = en_passant_ == no_square ? no_square : flip_rank(en_passant_);
+    return flipped;
+}
+
 std::string Position::fen() const {
     std::string result;
     for (int rank = 7; rank >= 0; --rank) {
