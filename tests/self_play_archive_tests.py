@@ -95,11 +95,15 @@ class RecoveryTests(unittest.TestCase):
 
     def test_independent_jobs_and_idempotent_completion(self):
         self.profile = BatchProfile(games=2, segment_plies=1, segment_seconds=5)
-        result = self.run_pilot(segments=4)
+        first = self.run_pilot()
+        result = self.run_pilot(segments=None)
         batch = result["self_play_batch"]
         rows = result["self_play_games"]
+        self.assertEqual(batch["run_id"], first["self_play_batch"]["run_id"])
         self.assertEqual(batch["completion_rate"], 1.0)
         self.assertEqual([row["seed"] for row in rows], ["43", "44"])
+        self.assertEqual([row["added_plies"] for row in rows], [3, 3])
+        self.assertEqual([row["checkpoint"] for row in rows], [4, 4])
         self.assertEqual([row["result"] for row in rows], ["0-1", "0-1"])
         finals = [json.loads(content) for key, content in self.archive.files.items() if key.endswith("/game.json")]
         self.assertEqual({item["first_ordinal"] for item in finals}, {1, 2})
@@ -110,6 +114,32 @@ class RecoveryTests(unittest.TestCase):
         self.play.assert_not_called()
         self.assertEqual([row["added_plies"] for row in repeated["self_play_games"]], [0, 0])
         self.assertEqual(self.archive.files, files)
+
+    def test_automatic_mode_retries_timeouts_and_resets_budget_after_progress(self):
+        def segment(cli, model_file, pilot, history, **kwargs):
+            if not history and pilot.time_limit < 20:
+                return {"status": "interrupted", "result": None, "termination": "time_limit",
+                        "moves": [], "final_turn_timing": TIMING}
+            return scripted_segment(cli, model_file, pilot, history, **kwargs)
+
+        self.play.side_effect = segment
+        row = self.run_pilot(segments=None)["self_play_games"][0]
+        self.assertEqual([call.args[2].time_limit for call in self.play.call_args_list], [5, 10, 20, 5, 5, 5])
+        self.assertEqual((row["checkpoint"], row["result"]), (6, "0-1"))
+
+    def test_automatic_mode_leaves_stalled_game_resultless_and_continues_other_jobs(self):
+        self.profile = BatchProfile(games=2, segment_plies=1, segment_seconds=5)
+
+        def segment(cli, model_file, pilot, history, **kwargs):
+            if kwargs["seed"] == 43:
+                return {"status": "interrupted", "result": None, "termination": "time_limit",
+                        "moves": [], "final_turn_timing": TIMING}
+            return scripted_segment(cli, model_file, pilot, history, **kwargs)
+
+        self.play.side_effect = segment
+        stalled, completed = self.run_pilot(segments=None)["self_play_games"]
+        self.assertEqual((stalled["stop"], stalled["result"], stalled["checkpoint"]), ("no_progress", None, 3))
+        self.assertEqual((completed["stop"], completed["result"]), ("complete", "0-1"))
 
     def test_recovers_uploaded_checkpoint_without_replaying_segment(self):
         self.archive.interrupt_suffix = "/checkpoints/000001.json"

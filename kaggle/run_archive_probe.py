@@ -4,6 +4,7 @@ import argparse
 from copy import deepcopy
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,18 @@ def exercise_archive(report, cli, commit, root):
     return (shard, recovered_shard)
 
 
+def pilot_engine_commit(source, commit, requested):
+    if requested is None:
+        return commit
+    require(re.fullmatch(r"[0-9a-f]{40}", requested), "pilot için tam motor commit'i gerekli")
+    engine_paths = ["CMakeLists.txt", "src", "include", "kaggle/self_play_pilot.py"]
+    git = ["git", "-C", str(source), "diff", "--quiet"]
+    for revisions in ([requested, commit], [commit]):
+        result = subprocess.run([*git, *revisions, "--", *engine_paths], check=False)
+        require(result.returncode == 0, "pilot motor commit'i alınamadı veya motor kaynakları mevcut sürümden farklı")
+    return requested
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, help="Use an existing chess_cli for a quick local probe")
@@ -122,6 +135,8 @@ def main():
     parser.add_argument("--pilot-plies", type=int, default=BatchProfile.segment_plies)
     parser.add_argument("--pilot-seconds", type=int, default=BatchProfile.segment_seconds)
     parser.add_argument("--pilot-segments", type=int, default=1, help="Maximum new checkpoints per game in this run")
+    parser.add_argument("--pilot-until-complete", action="store_true", help="Continue each game until it ends or stalls")
+    parser.add_argument("--pilot-engine-commit", help="Resume a series if its motor sources match this checkout")
     args = parser.parse_args()
     if args.pilot and not args.archive_repo:
         parser.error("--pilot requires a private --archive-repo")
@@ -136,6 +151,10 @@ def main():
             parser.error(str(error))
     source = Path(__file__).resolve().parents[1]
     commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+    try:
+        engine_commit = pilot_engine_commit(source, commit, args.pilot_engine_commit) if args.pilot else commit
+    except ValueError as error:
+        parser.error(str(error))
     workspace = source.parent
     build = workspace / f"engine-build-archive-{commit[:12]}"
     if args.cli and not args.archive_repo:
@@ -182,7 +201,8 @@ def main():
                                                                lambda record: check_replay(cli, record))
                     if args.pilot:
                         run_endgame(report, client, branch, cli, commit, root)
-                        run_batch(report, client, branch, cli, commit, root, profile, args.pilot_segments)
+                        segment_limit = None if args.pilot_until_complete else args.pilot_segments
+                        run_batch(report, client, branch, cli, engine_commit, root, profile, segment_limit)
         except (ValueError, OSError, EOFError, subprocess.CalledProcessError, GitHubError) as error:
             write_line(report, f"Aşama 4 arşiv denemesi tamamlanmadı: {error}\n")
             return 1

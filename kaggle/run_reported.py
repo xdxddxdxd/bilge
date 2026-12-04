@@ -120,6 +120,8 @@ def main():
     parser.add_argument("--pilot-plies", type=int, default=BatchProfile.segment_plies)
     parser.add_argument("--pilot-seconds", type=int, default=BatchProfile.segment_seconds)
     parser.add_argument("--pilot-segments", type=int, default=1)
+    parser.add_argument("--pilot-until-complete", action="store_true")
+    parser.add_argument("--pilot-engine-commit")
     args = parser.parse_args()
     if args.archive_repo and args.suite != "archive":
         parser.error("--archive-repo is only available for the archive suite")
@@ -127,6 +129,10 @@ def main():
     pilot_args = ["--pilot-games", str(args.pilot_games), "--pilot-base-seed", str(args.pilot_base_seed),
                   "--pilot-plies", str(args.pilot_plies), "--pilot-seconds", str(args.pilot_seconds),
                   "--pilot-segments", str(args.pilot_segments)]
+    if args.pilot_until_complete:
+        pilot_args.append("--pilot-until-complete")
+    if args.pilot_engine_commit is not None:
+        pilot_args.extend(["--pilot-engine-commit", args.pilot_engine_commit])
 
     source = Path(__file__).resolve().parents[1]
     commit = source_commit(source)

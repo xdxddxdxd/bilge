@@ -251,9 +251,10 @@ def run_game(report, client, branch, cli, model_file, model, job, segment_limit)
     record, manifest, number = restore_latest(report, client, branch, cli, job, model)
     start = record["ply_count"] if record else 0
     used = recovered = 0
+    timeout_retries = 0
     release = None
     stop = "segment_limit"
-    while used < segment_limit:
+    while segment_limit is None or used < segment_limit:
         if record and (record["status"] == "complete" or record["termination"] == "rule_undetermined"):
             break
         if release is None:
@@ -265,8 +266,11 @@ def run_game(report, client, branch, cli, model_file, model, job, segment_limit)
             shard, asset_id = pending
             recovered += 1
         else:
-            write_line(report, f"Maç {job.ordinal}, tohum {job.seed}, başlangıç yarım hamlesi {record['ply_count'] if record else 0}.\n")
-            candidate = extend_game(cli, model_file, model, job, number, record, parent)
+            seconds = job.profile.segment_seconds * 2**timeout_retries
+            segment_job = replace(job, profile=replace(job.profile, segment_seconds=seconds))
+            start_ply = record["ply_count"] if record else 0
+            write_line(report, f"Maç {job.ordinal}, tohum {job.seed}, başlangıç yarım hamlesi {start_ply}, süre {seconds} sn.\n")
+            candidate = extend_game(cli, model_file, model, segment_job, number, record, parent)
             shard = encode_shard([candidate])
             verify_record(cli, candidate, model, job, number)
             name = f"{checkpoint_prefix(number, parent)}{shard.metadata['sha256']}.jsonl.gz"
@@ -274,10 +278,17 @@ def run_game(report, client, branch, cli, model_file, model, job, segment_limit)
         previous_plies = record["ply_count"] if record else 0
         record, manifest = publish_checkpoint(client, branch, cli, job, number, model, record, parent, shard, asset_id)
         used += 1
+        write_line(report, f"Maç {job.ordinal}, checkpoint {number}, toplam {record['ply_count']} yarım hamle, "
+                   f"durma nedeni {record['termination']}.\n")
         number += 1
-        if record["ply_count"] == previous_plies:
-            stop = "no_progress"
-            break
+        if record["ply_count"] > previous_plies:
+            timeout_retries = 0
+            continue
+        if segment_limit is None and record["termination"] == "time_limit" and timeout_retries < 2:
+            timeout_retries += 1
+            continue
+        stop = "no_progress"
+        break
 
     if record["status"] == "complete":
         stop = "complete"
@@ -299,7 +310,7 @@ def game_metrics(job, record, checkpoint, added, segments, recovered, stop):
 
 def run_batch(report, client, branch, cli, commit, root, profile, segment_limit):
     profile.validate()
-    require(segment_limit > 0, "koşu başına parça sayısı pozitif olmalı")
+    require(segment_limit is None or segment_limit > 0, "koşu başına parça sayısı pozitif olmalı")
     settings = {**asdict(profile), "engine_commit": commit, "initial_fen": OPENING.initial_fen,
                 "exploration_percent": 10, "search_depth": 3}
     # The deadline can pause generation. It does not affect the choice of a completed move.
@@ -316,7 +327,8 @@ def run_batch(report, client, branch, cli, commit, root, profile, segment_limit)
         write_line(report, "Bilge self-play game " + json_bytes(row).decode("utf-8"))
 
     completed = sum(row["status"] == "complete" for row in rows)
-    summary = {"tag": tag, "run_id": run_id, "model_sha256": model["sha256"], "games": len(rows),
+    summary = {"tag": tag, "run_id": run_id, "engine_commit": commit,
+               "model_sha256": model["sha256"], "games": len(rows),
                "completed": completed, "completion_rate": completed / len(rows),
                "stop_counts": dict(Counter(row["stop"] for row in rows)),
                "total_play_seconds": round(sum(row["play_seconds"] for row in rows), 2)}
