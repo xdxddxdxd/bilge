@@ -1,6 +1,8 @@
 """Verify archive selection, training and paired evaluation through the C++ CLI."""
 
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 import subprocess
@@ -16,7 +18,7 @@ sys.path.insert(0, str(SOURCE / "kaggle"))
 
 from archive import INITIAL_FEN, encode_shard, json_bytes
 from pilot_dataset import BASELINE_SHA256, export_games, load_dataset
-from pilot_evaluation import EvaluationOptions, candidate_score, choose_openings, paired_summary
+from pilot_evaluation import EvaluationOptions, candidate_score, choose_openings, paired_summary, play
 from run_archive_probe import sample_game
 from run_phase5 import REPORT_BRANCH, REPORT_FILES, publish_reports, run_pilot, train
 
@@ -200,6 +202,20 @@ class PilotTests(unittest.TestCase):
             game = json.loads(match.stdout)
             self.assertEqual((game["termination"], game["result"], len(game["moves"])), ("checkmate", "1-0", 1))
             self.assertIn("1/1 new plies", match.stderr)
+
+    def test_kaggle_progress_uses_normal_output_and_preserves_errors(self):
+        with TemporaryDirectory() as work:
+            checkpoint = Path(work) / "baseline.bwdl"
+            subprocess.run([str(CLI), "model", "init", "1", str(checkpoint)], check=True, capture_output=True)
+            progress, errors = StringIO(), StringIO()
+            with redirect_stdout(progress), redirect_stderr(errors):
+                game = play(CLI, checkpoint, None, 1, 1, 0, 100, progress_every=1)
+                self.assertEqual(errors.getvalue(), "")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    play(CLI, checkpoint.with_suffix(".missing"), None, 1, 1, 0, 100, progress_every=1)
+            self.assertEqual(game["termination"], "ply_limit")
+            self.assertIn("Self-play progress: 1/1 new plies", progress.getvalue())
+            self.assertTrue(errors.getvalue())
 
 
 if __name__ == "__main__":

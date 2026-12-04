@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 import json
 import math
 import subprocess
+import sys
+from tempfile import TemporaryFile
 import time
 
 from archive import INITIAL_FEN, require, validate_game
@@ -43,7 +45,21 @@ def play(cli, white, black, seed, plies, seconds, exploration, moves=(), *, prof
         command.extend(["--progress-every", str(progress_every)])
     if moves:
         command.extend(["--moves", *moves])
-    return json.loads(subprocess.check_output(command, text=True, encoding="utf-8"))
+    if not progress_every:
+        return json.loads(subprocess.check_output(command, text=True, encoding="utf-8"))
+
+    # Keep the final JSON separate while draining diagnostics live. A file lets
+    # the engine write a long report without blocking on an unread stdout pipe.
+    with TemporaryFile(mode="w+", encoding="utf-8") as report:
+        with subprocess.Popen(command, stdout=report, stderr=subprocess.PIPE, text=True, encoding="utf-8") as match:
+            for line in match.stderr:
+                destination = sys.stdout if line.startswith("Self-play progress: ") else sys.stderr
+                print(line, end="", file=destination, flush=True)
+            exit_code = match.wait()
+        if exit_code:
+            raise subprocess.CalledProcessError(exit_code, command)
+        report.seek(0)
+        return json.load(report)
 
 
 def starting_position(cli, moves):
