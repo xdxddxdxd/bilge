@@ -39,3 +39,7 @@ Pilot, sabit arşiv commit'indeki tamamlanmış `self_play` kayıtlarını ve il
 Aday ve dondurulmuş başlangıç modeli, bağımsız tohumlarla üretilen aynı açılıştan iki renkte oynar. Eğitimde görülen konum anahtarları açılış seçiminden çıkarılır. İki model de aynı üç yarım hamlelik aramayı ve aynı kural bütçelerini kullanır. Rapor, iki renk de tamamlanırsa eşleşme skorunu hesaplar. Planlanan eşleşmelerin tamamı tamamlandığında tek taraflı %95 Hoeffding alt sınırı hesaplanır. Alt sınır %50'yi geçerse `learning_detected`, diğer durumlarda `inconclusive` yazılır.
 
 Varsayılan ayarlar bir epoch ve maç başına 45 saniyelik iki değerlendirme çifti çalıştırır. Bu ayarlar veri hattının kısa doğrulaması içindir. Kaggle çıktı dizini `baseline.bwdl`, `candidate.bwdl`, `training-games.tsv` ve veri, eğitim, değerlendirme ve model JSON raporlarını içerir. Değerlendirme maçlarının bölümü `evaluation_internal` olur.
+
+`PUBLISH_GITHUB_REPORTS = True`, dört JSON raporunu özel `bilge-archive` deposunun `test-results` dalında `reports/kaggle/phase5/<run_id>/` dizinine gönderir. Bunun için arşivde **Contents: Read and write** izinli `BILGE_ARCHIVE_TOKEN` veya `GITHUB_TOKEN` kullanılır. Koşu günlüğü GitHub bağlantısını yazar. Aktarım hata verirse raporlara Kaggle çıktı dizininden erişilebilir. Ağırlıklar ve eğitim TSV dosyası Kaggle'da kalır.
+
+`evaluation.json`, oynanan her hamle ile varsa yarıda kesilen son turun arama, model ve kural denetimi sürelerini içerir. Süre sınırında duran maçların skoru boş kalır.

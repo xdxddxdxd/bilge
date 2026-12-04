@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -18,7 +18,7 @@ from archive import INITIAL_FEN, encode_shard, json_bytes
 from pilot_dataset import BASELINE_SHA256, export_games, load_dataset
 from pilot_evaluation import EvaluationOptions, candidate_score, choose_openings, paired_summary
 from run_archive_probe import sample_game
-from run_phase5 import run_pilot, train
+from run_phase5 import REPORT_BRANCH, REPORT_FILES, publish_reports, run_pilot, train
 
 
 ARCHIVE_COMMIT = "a" * 40
@@ -158,8 +158,19 @@ class PilotTests(unittest.TestCase):
             for game in pair["games"]:
                 self.assertEqual(game["partition"], "evaluation_internal")
                 self.assertEqual([move["uci"] for move in game["moves"][:4]], pair["opening"]["moves"])
+                self.assertGreater(game["final_turn_timing"]["elapsed_ns"], 0)
             self.assertEqual(manifest["decision"], "inconclusive")
             self.assertEqual((output / "baseline.bwdl").read_bytes(), baseline)
+            report_client = Mock(repository=archive.repository)
+            report_client.json.return_value = {"visibility": "public"}
+            with self.assertRaisesRegex(ValueError, "must be private"):
+                publish_reports(report_client, output, run_id)
+            report_client.write_file_once.assert_not_called()
+            report_client.json.return_value = {"visibility": "private"}
+            publish_reports(report_client, output, run_id)
+            self.assertEqual([call.args[:3] for call in report_client.write_file_once.call_args_list],
+                             [(f"reports/kaggle/phase5/{run_id}/{name}", REPORT_BRANCH, (output / name).read_bytes())
+                              for name in REPORT_FILES])
             repeat = root / "repeat.bwdl"
             actual, training_positions = train(CLI, checkpoint, output / "training-games.tsv", repeat, 2, 0.01, 5)
             self.assertEqual(actual, stats)

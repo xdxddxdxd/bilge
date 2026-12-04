@@ -9,7 +9,7 @@ from pathlib import Path
 import platform
 import subprocess
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from archive import json_bytes, publish_bytes, require
 from github_storage import GitHub, GitHubError, kaggle_secret
@@ -20,12 +20,24 @@ from run_acceptance import source_commit, verify_source
 
 BASELINE_ARCHITECTURE = {"format": "BILGEWDL-v1", "input_size": 838, "hidden_size": 16,
                          "hidden_activation": "tanh", "output": "softmax_wdl"}
+REPORT_BRANCH = "test-results"
+REPORT_FILES = ("dataset.json", "training.json", "evaluation.json", "model.json")
 
 
 def write_manifest(output, name, manifest):
     data = json_bytes(manifest)
     publish_bytes(output / name, data)
     return {"path": name, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def publish_reports(client, output, run_id):
+    require(str(UUID(run_id)) == run_id, "Invalid Phase 5 run ID")
+    require(client.json("").get("visibility") == "private", "Phase 5 report repository must be private")
+    directory = f"reports/kaggle/phase5/{run_id}"
+    reports = {name: (output / name).read_bytes() for name in REPORT_FILES}
+    for name, data in reports.items():
+        client.write_file_once(f"{directory}/{name}", REPORT_BRANCH, data, f"Record Phase 5 {name} for {run_id}")
+    print(f"GitHub pilot reports https://github.com/{client.repository}/tree/{REPORT_BRANCH}/{directory}", flush=True)
 
 
 def train(cli, baseline, dataset, candidate, epochs, rate, seed):
@@ -130,6 +142,7 @@ def main():
     parser.add_argument("--eval-opening-plies", type=int, default=EvaluationOptions.opening_plies)
     parser.add_argument("--eval-plies", type=int, default=EvaluationOptions.max_plies)
     parser.add_argument("--eval-seconds", type=int, default=EvaluationOptions.seconds_per_game)
+    parser.add_argument("--github", action="store_true", help="Publish the JSON reports to the private archive")
     args = parser.parse_args()
     try:
         require(args.epochs > 0 and math.isfinite(args.rate) and args.rate > 0, "Invalid training options")
@@ -157,6 +170,14 @@ def main():
                                                  "error": str(error)})
         print(f"Pilot failed: {error}", flush=True)
         return 1
+    if args.github:
+        report_token = kaggle_secret("BILGE_ARCHIVE_TOKEN") or kaggle_secret("GITHUB_TOKEN")
+        try:
+            require(report_token, "Attach BILGE_ARCHIVE_TOKEN or GITHUB_TOKEN with Contents write access to the archive")
+            publish_reports(GitHub(args.archive_repo, report_token), output, run_id)
+        except (GitHubError, OSError, ValueError) as error:
+            print(f"Pilot completed, but GitHub publication failed: {error}. Reports are available in {output}", flush=True)
+            return 1
     return 0
 
 

@@ -30,12 +30,14 @@ class EvaluationOptions:
         require(0 <= self.opening_seed <= 2**64 - 32 * self.pairs, "Invalid evaluation seed range")
 
 
-def play(cli, white, black, seed, plies, seconds, exploration, moves=()):
+def play(cli, white, black, seed, plies, seconds, exploration, moves=(), *, profile_timing=False):
     command = [str(cli), "self-play", "--model", str(white), "--seed", str(seed), "--max-plies", str(plies),
                "--seconds", str(seconds), "--exploration-percent", str(exploration),
                "--dead-budget", str(DEAD_BUDGET), "--witness-retry", str(WITNESS_BUDGET)]
     if black is not None:
         command.extend(["--black-model", str(black)])
+    if profile_timing:
+        command.append("--profile-timing")
     if moves:
         command.extend(["--moves", *moves])
     return json.loads(subprocess.check_output(command, text=True, encoding="utf-8"))
@@ -88,7 +90,7 @@ def play_match(cli, run_id, ordinal, opening, candidate_color, players, options)
     started = time.perf_counter()
     white, black = (players[color][0] for color in ("white", "black"))
     result = play(cli, white, black, int(opening["seed"]), options.max_plies, options.seconds_per_game, 0,
-                  opening["moves"])
+                  opening["moves"], profile_timing=True)
     moves = [{"uci": move} for move in opening["moves"]] + result["moves"]
     game = {**result, "type": "game", "schema_version": 1, "partition": "evaluation_internal",
             "game_id": f"{run_id}:{ordinal}:0", "run_id": run_id, "ordinal": ordinal, "attempt": 0,
@@ -140,5 +142,5 @@ def evaluate(cli, source_commit, run_id, baseline, candidate, options, training_
             "run_id": run_id, "engine_commit": source_commit, "baseline_model_id": baseline[1],
             "candidate_model_id": candidate[1], "settings": {**asdict(options), "opening_seed": str(options.opening_seed),
                 "search_depth": SEARCH_DEPTH, "dead_budget": DEAD_BUDGET, "witness_retry_budget": WITNESS_BUDGET,
-                "opening_exploration_percent": 100, "match_exploration_percent": 0},
+                "opening_exploration_percent": 100, "match_exploration_percent": 0, "profile_timing": True},
             "pairs": pairs, "summary": paired_summary(pairs)}
