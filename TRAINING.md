@@ -26,6 +26,6 @@ Not defterinin ilk kod hücresinde `SOURCE_REF` olarak doğrulanacak GitHub dal�
 
 Yüklenmiş bir parça manifest yazılmadan kalırsa sonraki koşu eki doğrulayıp manifesti tamamlar. En yeni checkpoint eksik veya bozuksa oturum önceki geçerli kayda döner ve sonraki ilerlemeyi yeni bir numarada saklar. Sonuçlanmış maçlar bir kez yayımlanır. Süre, hamle sınırı ve kural belirsizliği sonucunda duran maçlar `null` skorla arşivlenir. Bir maçtaki belirsizlik, serideki diğer maçların ilerlemesine engel olmaz.
 
-Raporun `self_play_games` alanı her maçın tohumunu, durma nedenini, sonucunu, yarım hamlelerini, geri alınan yükleme sayısını ve birikimli oyun süresini gösterir. `self_play_batch` alanı motor commit'ini, tamamlanma oranını, durma nedeni sayaçlarını ve toplam oyun süresini verir. `RUN_SELF_PLAY_PILOT = False` ile yalnız arşiv provası seçilebilir.
+Raporun `self_play_games` alanı her maçın tohumunu, durma nedenini, sonucunu, yarım hamlelerini, geri alınan yükleme sayısını ve birikimli oyun süresini gösterir. `self_play_batch` alanı motor commit'ini, tamamlanma oranını, durma nedeni sayaçlarını ve toplam oyun süresini verir. Kural belirsizliği oluşursa konumun FEN'i Kaggle günlüğüne yazılır. `RUN_SELF_PLAY_PILOT = False` ile yalnız arşiv provası seçilebilir.
 
 Eğitim, Aşama 1 doğrulaması ve arşiv kurtarma denemesi tamamlandığında başlar. Erişim anahtarları Kaggle Secrets üzerinden okunur.

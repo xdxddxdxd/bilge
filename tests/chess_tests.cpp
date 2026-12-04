@@ -316,6 +316,13 @@ void game_rules() {
     require(archived_branch.status(default_dead_budget, 65'536).termination == Termination::ongoing,
         "a mixed pawn and minor-piece position can reach mate after promotion");
 
+    Game archived_knight_endgame(Position::from_fen("8/6k1/7n/7p/1P2N3/6P1/P3K3/8 w - - 8 145"));
+    for (const auto input : {"e4c5", "g7h7", "e2f2"}) {
+        require(archived_knight_endgame.replay(move(input)), "the archived knight endgame branch must be legal");
+    }
+    require(archived_knight_endgame.status(default_dead_budget, 65'536).termination == Termination::ongoing,
+        "a larger knight and pawn endgame can reach mate by advancing a pawn");
+
     const auto promotion_endings = {
         "k7/8/8/8/8/8/7P/7K b - - 0 1",
         "k7/p7/8/8/8/8/8/7K w - - 0 1",

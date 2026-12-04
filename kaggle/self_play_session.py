@@ -308,6 +308,8 @@ def run_game(report, client, branch, cli, model_file, model, job, segment_limit)
         client.write_file_once(final_path, branch, json_bytes(final), "Record completed Bilge game")
     elif record["termination"] == "rule_undetermined":
         stop = "rule_undetermined"
+        if unresolved_fen := record.get("unresolved_fen"):
+            write_line(report, f"Maç {job.ordinal}, kuralı kesinleştirilemeyen konum {json.dumps(unresolved_fen)}.\n")
     return game_metrics(job, record, manifest["number"], record["ply_count"] - start, used, recovered, stop)
 
 

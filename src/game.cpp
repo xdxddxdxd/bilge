@@ -769,13 +769,13 @@ struct EndgamePiece {
 struct SmallEndgame {
     std::array<Square, 2> kings{};
     std::array<EndgamePiece, 7> pieces{};
+    bool has_minor = false;
 };
 
 std::optional<SmallEndgame> small_endgame(const Position& position) {
     SmallEndgame layout;
     std::size_t count = 0;
     bool has_pawn_or_major = false;
-    bool has_minor = false;
     for (Square square = 0; square < no_square; ++square) {
         const auto piece = position.piece_at(square);
         if (piece.type == PieceType::none) {
@@ -791,11 +791,9 @@ std::optional<SmallEndgame> small_endgame(const Position& position) {
         layout.pieces[count++] = {piece, square};
         has_pawn_or_major = has_pawn_or_major || piece.type == PieceType::pawn ||
             piece.type == PieceType::queen || piece.type == PieceType::rook;
-        has_minor = has_minor || piece.type == PieceType::knight || piece.type == PieceType::bishop;
+        layout.has_minor = layout.has_minor || piece.type == PieceType::knight || piece.type == PieceType::bishop;
     }
-    // The distance estimate covers pawn promotion and major-piece mates.
-    // Keep the existing scope for positions with additional minor pieces.
-    if (!has_pawn_or_major || (count > 4 && has_minor)) {
+    if (!has_pawn_or_major) {
         return std::nullopt;
     }
     return layout;
@@ -977,7 +975,8 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
         return MateReachability::impossible;
     }
     const auto endgame = small_endgame(position);
-    if (endgame) {
+    const bool larger_mixed_endgame = endgame && endgame->has_minor && endgame->pieces[4].square != no_square;
+    if (endgame && !larger_mixed_endgame) {
         const auto moves = position.legal_moves();
         if (moves.size() == 1 && position.is_capture(moves.front())) {
             // Every possible mate must follow this capture. It resets the
@@ -1016,7 +1015,7 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     }
     // The exact reserve guarantees a full guided grant at the later stage.
     // Try it earlier for the larger pawn and major-piece endgames.
-    const bool guide_first = endgame && endgame->pieces[4].square != no_square &&
+    const bool guide_first = endgame && !endgame->has_minor && endgame->pieces[4].square != no_square &&
         reserved_for_exact >= 4 * guided_limit;
     auto early_guided_budget = guide_first ? guided_limit : 0;
     if (guide_first && small_endgame_mate(position, repetitions, early_guided_budget, *endgame)) {
@@ -1051,7 +1050,7 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
     if (sparse_minor_mate(position, repetitions, guided_budget) ||
         crowded_knight_mate(position, repetitions, guided_budget) ||
         crowded_mixed_mate(position, repetitions, guided_budget) ||
-        (!guide_first && endgame && guided_budget != 0 &&
+        (!guide_first && endgame && !larger_mixed_endgame && guided_budget != 0 &&
             small_endgame_mate(position, repetitions, guided_budget, *endgame))) {
         return MateReachability::possible;
     }
@@ -1079,6 +1078,14 @@ MateReachability classify(Position position, const Repetitions& repetitions, std
             auto promotion_budget = std::min(witness_retry_budget, sample_limit);
             if (sampled_mate(position, repetitions, promotion_budget, 0x8e1f'3a6dU,
                     WitnessSampling::favor_promotion)) {
+                return MateReachability::possible;
+            }
+        }
+        if (larger_mixed_endgame) {
+            // Extra promotion witnesses must not eat into the exact search
+            // budget that already resolves smaller and blocked endgames.
+            auto mixed_budget = std::min(witness_retry_budget, guided_limit);
+            if (small_endgame_mate(position, repetitions, mixed_budget, *endgame)) {
                 return MateReachability::possible;
             }
         }
