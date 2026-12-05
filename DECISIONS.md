@@ -33,3 +33,11 @@ Piyonlar karşılıklı bloke olduğunda, taşların erişebileceği kareler har
 Arama bütçesi dolduğunda durum `undetermined` olur. PGN'de oynanmış yasal bir mat dizisi kendi geçmişi için doğrudan canlılık kanıtıdır. Çözümlenemeyen oyun sonları ve varyantlar kabul raporunda açık kalır. [FIDE Satranç Kuralları](https://handbook.fide.com/chapter/E012023)
 
 İlerleyebilen piyonların bulunduğu konumlarda bütçe yeterliyse tekrarlanabilir yasal yürüyüş erken denenir. Yalnızca ulaşılan yasal mat canlılık kanıtıdır. Yürüyüş başarısız olursa önceki kanıt aramaları korunur ve erken yürüyüşte harcanan düğümler aynı toplam bütçeden düşülür. Alpha-Beta bildirilen hamleyle beraberlik talebini, geçmiş üçüncü tekrara veya sayaç elli hamleye izin verdiğinde tarar.
+
+## Hızlı kural modu (P0)
+
+Tam mat ulaşılabilirliği ispatı self-play süresinin neredeyse tamamını alıyordu. Toplu self-play ve değerlendirme `--dead-check material` kullanır: ölü konum yalnızca yetersiz materyalle biter; mat, pat, beş tekrar, 75 hamle ve beraberlik talepleri aynen uygulanır. Gerçekte ölü olan diğer konumlar tekrar veya hamle sayacıyla yine beraberlikle sonuçlanır; yalnızca maç uzar ve bitiş nedeni farklı olur. CLI varsayılanı tam moddur. Eski kayıtlar ve PGN doğrulaması değişmez.
+
+## Değerlendirme boyutu (P0)
+
+Tek taraflı %95 Hoeffding sınırı 6 çiftten azıyla %50'yi geçemez. Varsayılan 200 çifttir.

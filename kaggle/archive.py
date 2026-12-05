@@ -57,6 +57,8 @@ def validate_game(record):
     require(isinstance(seed, str) and re.fullmatch(r"[0-9]{1,20}", seed) and int(seed) < 2**64,
             "invalid game seed")
 
+    require(record.get("dead_check", "full") in ("full", "material"), "invalid dead-position check mode")
+
     players = record.get("players")
     require(isinstance(players, dict), "expected player settings")
     for color in ("white", "black"):

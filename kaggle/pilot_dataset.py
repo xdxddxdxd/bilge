@@ -45,6 +45,13 @@ def series_path(series):
 def game_manifest_paths(client, commit, series):
     base = series_path(series)
     query = urlencode({"ref": commit})
+    shards = client.json(f"/contents/{base}/shards?{query}", missing_ok=True)
+    if shards is not None:
+        require(isinstance(shards, list) and len(shards) < 1000, f"Could not enumerate all shards in {series}")
+        for entry in sorted(shards, key=lambda value: value["name"]):
+            if entry["type"] == "file" and re.fullmatch(r"[0-9]{6}[.]json", entry["name"]):
+                yield f"{base}/shards/{entry['name']}", None
+        return
     entries = client.json(f"/contents/{base}/games?{query}", missing_ok=True)
     if entries is None:
         yield f"{base}/game.json", None
@@ -134,8 +141,11 @@ def export_games(dataset):
     for game in dataset.games:
         dead = game.get("dead_budget", 250_000)
         witness = game.get("witness_retry_budget", 0)
-        require(type(dead) is int and dead > 0 and type(witness) is int and witness >= 0,
-                f"Invalid rule budgets for game: {game['game_id']}")
+        if game.get("dead_check") == "material":
+            dead = "material"
+        else:
+            require(type(dead) is int and dead > 0, f"Invalid rule budgets for game: {game['game_id']}")
+        require(type(witness) is int and witness >= 0, f"Invalid rule budgets for game: {game['game_id']}")
         claim = game.get("draw_claim") or {}
         if game["termination"].startswith("claimed_"):
             require(claim.get("kind") == game["termination"].removeprefix("claimed_"),

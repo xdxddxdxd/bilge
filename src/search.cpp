@@ -61,7 +61,7 @@ struct Search {
     std::unordered_map<std::string, GameStatus> verified_statuses;
 
     GameStatus position_status(const Game& game, std::size_t budget, RuleTiming* rule_timing) {
-        if (budget == 0 || game.position().halfmove_clock() != 0) {
+        if (budget == 0 || budget == material_only_dead_check || game.position().halfmove_clock() != 0) {
             return game.status(budget, witness_retry_budget, rule_timing);
         }
 

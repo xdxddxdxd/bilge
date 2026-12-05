@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+import gzip
 import hashlib
 import math
 import os
@@ -22,6 +23,8 @@ BASELINE_ARCHITECTURE = {"format": "BILGEWDL-v1", "input_size": 838, "hidden_siz
                          "hidden_activation": "tanh", "output": "softmax_wdl"}
 REPORT_BRANCH = "test-results"
 REPORT_FILES = ("dataset.json", "training.json", "evaluation.json", "model.json")
+# The GitHub contents API cannot read back files larger than 1 MB.
+MAX_LISTED_GAMES = 1_500
 
 
 def write_manifest(output, name, manifest):
@@ -107,8 +110,12 @@ def run_pilot(cli, source, output, run_id, client, args):
     export = export_games(dataset)
     dataset_file = output / "training-games.tsv"
     publish_bytes(dataset_file, export)
-    dataset_ref = write_manifest(output, "dataset.json",
-                                 dataset_manifest(client, args.archive_commit, args.series, dataset, export))
+    listing = dataset_manifest(client, args.archive_commit, args.series, dataset, export)
+    if len(listing["games"]) > MAX_LISTED_GAMES:
+        data = gzip.compress(b"".join(json_bytes(game) for game in listing.pop("games")), mtime=0)
+        publish_bytes(output / "dataset-games.jsonl.gz", data)
+        listing["games_file"] = {"path": "dataset-games.jsonl.gz", "sha256": hashlib.sha256(data).hexdigest()}
+    dataset_ref = write_manifest(output, "dataset.json", listing)
     print(f"Training on {len(dataset.games)} archived games", flush=True)
     started_at = datetime.now(timezone.utc).isoformat()
     started = time.perf_counter()
@@ -140,13 +147,16 @@ def run_pilot(cli, source, output, run_id, client, args):
     training_ref = write_manifest(output, "training.json", training)
     training_seeds = {int(game["seed"]) for game in dataset.games} | {args.shuffle_seed}
     evaluation_options = EvaluationOptions(args.eval_pairs, args.eval_seed, args.eval_opening_plies,
-                                           args.eval_plies, args.eval_seconds)
-    report = evaluate(cli, commit, run_id, (baseline, baseline_info["model_id"]), (candidate, candidate_id),
+                                           args.eval_plies, args.eval_seconds, jobs)
+    report, records = evaluate(cli, commit, run_id, (baseline, baseline_info["model_id"]), (candidate, candidate_id),
                       evaluation_options, training_seeds, training_positions)
     require(hashlib.sha256(baseline.read_bytes()).hexdigest() == baseline_info["sha256"],
             "Frozen baseline changed during the pilot")
     require(hashlib.sha256(candidate.read_bytes()).hexdigest() == candidate_sha,
             "Candidate changed during evaluation")
+    games_data = gzip.compress(records, mtime=0)
+    publish_bytes(output / "evaluation-games.jsonl.gz", games_data)
+    report["games_file"] = {"path": "evaluation-games.jsonl.gz", "sha256": hashlib.sha256(games_data).hexdigest()}
     evaluation_ref = write_manifest(output, "evaluation.json", report)
     manifest = {"type": "pilot_model", "schema_version": 1, "run_id": run_id, "model_id": candidate_id,
                 "parent_model": {**baseline_info, "path": baseline.name}, "weights": training["candidate"],

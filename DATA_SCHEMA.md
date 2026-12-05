@@ -80,3 +80,9 @@ Onarılan bir maçta üst düzey `engine_commit` serinin ilk motor sürümünü 
 ## Değişiklik ve uyumluluk
 
 İsteğe bağlı alanlar eklenebilir. Aynı sürümde mevcut alanın anlamı, ölçeği veya türü değişmez. Okuyucu tanımadığı isteğe bağlı alanları tolere eder. Zorunlu alan veya anlam değişikliği yeni şema sürümü ve sürüme özel okuyucu gerektirir. Ham dosyalar yerinde dönüştürülmez. Yeni biçim gerekirse eski dosyadan türetilir ve kaynak özetleri kaydedilir. Gelecekteki bir sürüm okunamıyorsa açık hata verilir.
+
+## P0 ekleri
+
+- Oyun kaydında isteğe bağlı `dead_check`: `full` (yoksa varsayılan) veya `material`. Eğitim dosyasında `material` maçlar için ölü konum bütçesi alanı `material` yazılır.
+- Toplu self-play: `self-play/<seri>/config.json` ve `self-play/<seri>/shards/NNNNNN.json` parça manifestleri; maç parçaları serinin Release ekleridir.
+- `evaluation.json` sürüm 2 yalnız maç özetlerini taşır. Hamleli kayıtlar Kaggle çıktısındaki `evaluation-games.jsonl.gz` dosyasındadır.

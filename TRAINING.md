@@ -45,3 +45,7 @@ Varsayılan ayarlar bir epoch ve süre sınırı olmadan iki değerlendirme çif
 `PUBLISH_GITHUB_REPORTS = True`, dört JSON raporunu özel `bilge-archive` deposunun `test-results` dalında `reports/kaggle/phase5/<run_id>/` dizinine gönderir. Bunun için arşivde **Contents: Read and write** izinli `BILGE_ARCHIVE_TOKEN` veya `GITHUB_TOKEN` kullanılır. Koşu günlüğü GitHub bağlantısını yazar. Aktarım hata verirse raporlara Kaggle çıktı dizininden erişilebilir. Ağırlıklar ve eğitim TSV dosyası Kaggle'da kalır.
 
 `evaluation.json`, oynanan her hamle ile varsa yarıda kesilen son turun arama, model ve kural denetimi sürelerini içerir. Süre sınırında duran maçların skoru boş kalır.
+
+## P0: tek koşuda toplu self-play, eğitim ve değerlendirme
+
+`phase5/p0` dalındaki `kaggle/p0.ipynb` dosyasını içe aktarın (Private, CPU, Internet açık) ve `GITHUB_TOKEN` anahtarını bağlayın; arşivde **Contents: Read and write** yetkisi gerekir. **Run All** derleme ve testlerden sonra 1.000 maç üretir, 50 maçlık parçaları arşive yazar, aday modeli eğitir ve 200 renk eşleşmesiyle değerlendirir. Aynı commit ve ayarlarla yeniden çalıştırma arşivlenmiş parçaları atlar. Sürdürürken maç ve parça sayısını koruyun. Koşu durumu arşivin `test-results` dalında `reports/kaggle/p0/`, eğitim ve değerlendirme raporları `reports/kaggle/phase5/` altına yazılır.

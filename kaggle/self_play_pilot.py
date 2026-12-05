@@ -67,7 +67,9 @@ def verify_game(cli, record, run_id, pilot):
 def verify_replay(cli, record):
     command = [str(cli), "status", "--fen", record["initial_fen"], "--verify-history",
                "--witness-retry", str(record["witness_retry_budget"])]
-    if "dead_budget" in record:
+    if record.get("dead_check") == "material":
+        command.extend(["--dead-check", "material"])
+    elif "dead_budget" in record:
         command.extend(["--dead-budget", str(record["dead_budget"])])
     if record["moves"]:
         command.extend(["--moves", *(move["uci"] for move in record["moves"])])

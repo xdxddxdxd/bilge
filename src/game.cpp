@@ -1185,6 +1185,9 @@ GameStatus Game::status(std::size_t dead_budget, std::size_t witness_retry_budge
     if (dead_budget == 0) {
         return {Termination::undetermined, std::nullopt, claims};
     }
+    if (dead_budget == material_only_dead_check) {
+        return {Termination::ongoing, std::nullopt, claims};
+    }
     const auto counts = detail::measure(repetition, [&] {
         Repetitions result;
         const auto first = first_repetition_ply();

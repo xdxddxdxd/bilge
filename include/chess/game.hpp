@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -11,6 +12,9 @@
 namespace chess {
 
 inline constexpr std::size_t default_dead_budget = 250'000;
+// Passed as a dead budget to skip the mate reachability proof. Only insufficient
+// material ends a game as a dead position; every other ending rule still applies.
+inline constexpr std::size_t material_only_dead_check = std::numeric_limits<std::size_t>::max();
 
 enum class Termination {
     ongoing,

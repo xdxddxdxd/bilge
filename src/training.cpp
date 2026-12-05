@@ -79,7 +79,7 @@ TrainingGame read_game(std::string_view line, TrainingReport& report) {
     const auto [initial_fen, result, termination, dead_budget, witness_budget, intended, move_text] =
         split_game(line);
     const auto winner = parse_result(result);
-    const auto dead = parse_budget(dead_budget);
+    const auto dead = dead_budget == "material" ? material_only_dead_check : parse_budget(dead_budget);
     const auto witness = parse_budget(witness_budget);
     Game game(Position::from_fen(initial_fen));
     TrainingGame examples;

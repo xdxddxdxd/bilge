@@ -74,6 +74,15 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
         } else if (arg == "--dead-budget" &&
             (command == "status" || command == "pgn" || command == "search" || command == "self-play")) {
             options.dead_budget = read_number<std::size_t>(value(), "dead-position budget");
+        } else if (arg == "--dead-check" &&
+            (command == "status" || command == "search" || command == "self-play")) {
+            const auto mode = value();
+            if (mode != "full" && mode != "material") {
+                throw std::invalid_argument("dead-position check must be full or material");
+            }
+            if (mode == "material") {
+                options.dead_budget = material_only_dead_check;
+            }
         } else if (arg == "--witness-retry" &&
             (command == "status" || command == "search" || command == "self-play")) {
             options.witness_retry_budget = read_number<std::size_t>(value(), "extra mate-witness budget");
@@ -470,6 +479,7 @@ void usage() {
         << "chess_cli fen [--fen FEN]\n"
         << "chess_cli status [--fen FEN] [--moves MOVE ...] [--intended MOVE]\n"
         << "                 [--dead-budget N] [--witness-retry N] [--verify-history]\n"
+        << "                 [--dead-check full|material]  (status, search and self-play)\n"
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
