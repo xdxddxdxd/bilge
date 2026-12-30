@@ -12,7 +12,7 @@ sys.path.insert(0, str(SOURCE / "kaggle"))
 sys.path.insert(0, str(SOURCE / "tests"))
 
 from archive import json_bytes
-from bulk_selfplay import MODEL_SERIES, BulkOptions, generate
+from bulk_selfplay import MODEL_SERIES, BulkOptions, generate, prepared_shards
 from pilot_dataset import export_games, load_dataset
 from run_phase5 import train
 from phase5_pilot_tests import ARCHIVE_COMMIT, SOURCE_COMMIT, PilotArchive
@@ -61,6 +61,14 @@ class BulkArchive(PilotArchive):
 
 
 class P0Tests(unittest.TestCase):
+    def test_lookahead_skips_stored_shards_and_orders_partial_tail(self):
+        archive = BulkArchive()
+        archive.manifests["self-play/test/shards/000002.json"] = b"stored"
+        options = BulkOptions(games=5, shard_size=2)
+        batches = list(prepared_shards(archive, "main", "test", options, 2, lambda n: n))
+        self.assertEqual([b[2] for b in batches], [[1, 2], [3, 4], [5]])
+        self.assertEqual([[f.result() for f in b[4]] for b in batches], [[1, 2], [], [5]])
+
     def test_bulk_games_finish_resume_and_train(self):
         with TemporaryDirectory() as work:
             root = Path(work)

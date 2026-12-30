@@ -365,79 +365,85 @@ std::vector<Move> Position::pseudo_moves() const {
         if (piece.type == PieceType::none || piece.color != turn_) {
             continue;
         }
-        const int file = file_of(from);
-        const int rank = rank_of(from);
-        const auto add_target = [&](int f, int r) {
-            if (!on_board(f, r)) {
-                return false;
-            }
-            const auto to = square_at(f, r);
-            const auto target = board_[to];
-            if (target.type == PieceType::none ||
-                (target.color != turn_ && target.type != PieceType::king)) {
+        append_targets(from, moves);
+    }
+    return moves;
+}
+
+// The caller selects a non-empty square belonging to the side to move.
+void Position::append_targets(Square from, std::vector<Move>& moves) const {
+    const auto piece = board_[from];
+    const int file = file_of(from);
+    const int rank = rank_of(from);
+    const auto add_target = [&](int f, int r) {
+        if (!on_board(f, r)) {
+            return false;
+        }
+        const auto to = square_at(f, r);
+        const auto target = board_[to];
+        if (target.type == PieceType::none ||
+            (target.color != turn_ && target.type != PieceType::king)) {
+            moves.push_back({from, to});
+        }
+        return target.type == PieceType::none;
+    };
+
+    if (piece.type == PieceType::pawn) {
+        const int step = pawn_step(turn_);
+        const int next_rank = rank + step;
+        const auto add_pawn = [&](Square to) {
+            if (next_rank == 0 || next_rank == 7) {
+                for (const auto type : promotions) {
+                    moves.push_back({from, to, type});
+                }
+            } else {
                 moves.push_back({from, to});
             }
-            return target.type == PieceType::none;
         };
-
-        if (piece.type == PieceType::pawn) {
-            const int step = pawn_step(turn_);
-            const int next_rank = rank + step;
-            const auto add_pawn = [&](Square to) {
-                if (next_rank == 0 || next_rank == 7) {
-                    for (const auto type : promotions) {
-                        moves.push_back({from, to, type});
-                    }
-                } else {
-                    moves.push_back({from, to});
-                }
-            };
-            const auto straight = square_at(file, next_rank);
-            if (board_[straight].type == PieceType::none) {
-                add_pawn(straight);
-                const int home = turn_ == Color::white ? 1 : 6;
-                if (rank == home) {
-                    const auto twice = square_at(file, rank + step * 2);
-                    if (board_[twice].type == PieceType::none) {
-                        moves.push_back({from, twice});
-                    }
+        const auto straight = square_at(file, next_rank);
+        if (board_[straight].type == PieceType::none) {
+            add_pawn(straight);
+            const int home = turn_ == Color::white ? 1 : 6;
+            if (rank == home) {
+                const auto twice = square_at(file, rank + step * 2);
+                if (board_[twice].type == PieceType::none) {
+                    moves.push_back({from, twice});
                 }
             }
-            for (const int df : {-1, 1}) {
-                if (!on_board(file + df, next_rank)) {
-                    continue;
-                }
-                const auto to = square_at(file + df, next_rank);
-                const auto target = board_[to];
-                if (to == en_passant_ || (target.type != PieceType::none &&
-                    target.type != PieceType::king && target.color != turn_)) {
-                    add_pawn(to);
-                }
-            }
-            continue;
         }
+        for (const int df : {-1, 1}) {
+            if (!on_board(file + df, next_rank)) {
+                continue;
+            }
+            const auto to = square_at(file + df, next_rank);
+            const auto target = board_[to];
+            if (to == en_passant_ || (target.type != PieceType::none &&
+                target.type != PieceType::king && target.color != turn_)) {
+                add_pawn(to);
+            }
+        }
+        return;
+    }
 
-        visit_piece_targets(piece.type, file, rank, add_target);
-        if (piece.type == PieceType::king) {
-            const auto short_bit = turn_ == Color::white ? white_short : black_short;
-            const auto long_bit = turn_ == Color::white ? white_long : black_long;
-            if ((rights_ & (short_bit | long_bit)) != 0 && !in_check(turn_)) {
-                const auto empty = [&](int f) {
-                    return board_[square_at(f, rank)].type == PieceType::none;
-                };
-                const auto enemy = opponent(turn_);
-                if ((rights_ & short_bit) != 0 && empty(5) && empty(6) &&
-                    !attacked(square_at(5, rank), enemy)) {
-                    moves.push_back({from, square_at(6, rank)});
-                }
-                if ((rights_ & long_bit) != 0 && empty(1) && empty(2) && empty(3) &&
-                    !attacked(square_at(3, rank), enemy)) {
-                    moves.push_back({from, square_at(2, rank)});
-                }
+    visit_piece_targets(piece.type, file, rank, add_target);
+    if (piece.type == PieceType::king) {
+        const auto short_bit = turn_ == Color::white ? white_short : black_short;
+        const auto long_bit = turn_ == Color::white ? white_long : black_long;
+        if ((rights_ & (short_bit | long_bit)) != 0 && !in_check(turn_)) {
+            const auto empty = [&](int f) {
+                return board_[square_at(f, rank)].type == PieceType::none;
+            };
+            const auto enemy = opponent(turn_);
+            if ((rights_ & short_bit) != 0 && empty(5) && empty(6) &&
+                !attacked(square_at(5, rank), enemy)) {
+                moves.push_back({from, square_at(6, rank)});
+            }
+            if ((rights_ & long_bit) != 0 && empty(1) && empty(2) && empty(3) &&
+                !attacked(square_at(3, rank), enemy)) {
+                moves.push_back({from, square_at(2, rank)});
             }
         }
     }
-    return moves;
 }
 
 bool Position::fixed_pawns_prevent_check() const {
@@ -546,13 +552,22 @@ std::vector<Move> Position::legal_moves() const {
 
 bool Position::has_legal_move() const {
     auto copy = *this;
-    for (const auto move : pseudo_moves()) {
-        const auto undo = copy.make_generated_move(move);
-        const bool legal = !copy.in_check(turn_);
-        if (legal) {
-            return true;
+    // Most positions need only the first mobile piece to prove play can continue.
+    std::vector<Move> moves;
+    moves.reserve(28);
+    for (Square from = 0; from < no_square; ++from) {
+        if (board_[from].type == PieceType::none || board_[from].color != turn_) {
+            continue;
         }
-        copy.unmake_move(undo);
+        moves.clear();
+        append_targets(from, moves);
+        for (const auto move : moves) {
+            const auto undo = copy.make_generated_move(move);
+            if (!copy.in_check(turn_)) {
+                return true;
+            }
+            copy.unmake_move(undo);
+        }
     }
     return false;
 }

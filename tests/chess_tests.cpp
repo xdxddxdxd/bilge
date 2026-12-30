@@ -172,6 +172,7 @@ void fen_and_moves() {
     std::uint32_t seed = 29837;
     for (unsigned i = 0; i < 192; ++i) {
         const auto moves = position.legal_moves();
+        require(position.has_legal_move() == !moves.empty(), "early legal move check disagrees with move list");
         if (moves.empty()) {
             break;
         }

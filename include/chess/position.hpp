@@ -87,6 +87,7 @@ public:
 
 private:
     Position() = default;
+    void append_targets(Square from, std::vector<Move>& moves) const;
     [[nodiscard]] std::vector<Move> pseudo_moves() const;
     [[nodiscard]] bool has_legal_en_passant() const;
 

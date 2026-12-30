@@ -4,7 +4,8 @@ A shard manifest is written only after its release asset has been downloaded and
 checked. Restarting with the same engine commit and settings skips archived shards.
 """
 
-from collections import Counter
+from collections import Counter, deque
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -68,6 +69,25 @@ def play_game(cli, model_file, model_id, commit, run_id, ordinal, options):
     return record
 
 
+def prepared_shards(client, branch, tag, options, jobs, play):
+    """Keep at most two shards in flight. Only the caller accesses the archive."""
+    pending = deque()
+    pool = ThreadPoolExecutor(max_workers=jobs)
+    try:
+        for number, first in enumerate(range(1, options.games + 1, options.shard_size), 1):
+            ordinals = list(range(first, min(first + options.shard_size, options.games + 1)))
+            path = f"self-play/{tag}/shards/{number:06d}.json"
+            stored = client.read_file(path, branch)
+            futures = [pool.submit(play, ordinal) for ordinal in ordinals] if stored is None else []
+            pending.append((number, path, ordinals, stored, futures))
+            if len(pending) == 2:
+                yield pending.popleft()
+        if pending:
+            yield pending.popleft()
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
 def generate(cli, client, branch, commit, workspace, options, jobs):
     options.validate()
     tag = series_name(commit, options)
@@ -92,34 +112,33 @@ def generate(cli, client, branch, commit, workspace, options, jobs):
     results, terminations = Counter(), Counter()
     games = plies = resumed = 0
     started = time.perf_counter()
-    for number, first in enumerate(range(1, options.games + 1, options.shard_size), 1):
-        ordinals = list(range(first, min(first + options.shard_size, options.games + 1)))
-        path = f"self-play/{tag}/shards/{number:06d}.json"
-        stored = client.read_file(path, branch)
-        if stored is not None:
-            manifest = json.loads(stored)
-            records = decode_shard(client.download_asset(manifest["asset_id"]), manifest)
-            require([record["ordinal"] for record in records] == ordinals,
-                    f"Archived shard {number} holds different games; keep the same game count when resuming")
-            resumed += len(records)
-        else:
-            with ThreadPoolExecutor(max_workers=jobs) as pool:
-                records = list(pool.map(
-                    lambda ordinal: play_game(cli, model_file, model["model_id"], commit, run_id, ordinal, options),
-                    ordinals))
-            shard = encode_shard(records)
-            asset_id = attach_remote(client, release, shard)
-            client.write_file_once(path, branch, json_bytes({
-                **shard.metadata, "asset_id": asset_id,
-                "verified_at": datetime.now(timezone.utc).isoformat(),
-            }), f"Record shard {number} of {tag}")
-        for record in records:
-            games += 1
-            plies += record["ply_count"]
-            results[record["result"]] += 1
-            terminations[record["termination"]] += 1
-        print(f"Self-play {games}/{options.games} games · {dict(results)} · "
-              f"{time.perf_counter() - started:.0f}s", flush=True)
+
+    def play(ordinal):
+        return play_game(cli, model_file, model["model_id"], commit, run_id, ordinal, options)
+
+    with closing(prepared_shards(client, branch, tag, options, jobs, play)) as batches:
+        for number, path, ordinals, stored, futures in batches:
+            if stored is not None:
+                manifest = json.loads(stored)
+                records = decode_shard(client.download_asset(manifest["asset_id"]), manifest)
+                require([record["ordinal"] for record in records] == ordinals,
+                        f"Archived shard {number} holds different games; keep the same game count when resuming")
+                resumed += len(records)
+            else:
+                records = [future.result() for future in futures]
+                shard = encode_shard(records)
+                asset_id = attach_remote(client, release, shard)
+                client.write_file_once(path, branch, json_bytes({
+                    **shard.metadata, "asset_id": asset_id,
+                    "verified_at": datetime.now(timezone.utc).isoformat(),
+                }), f"Record shard {number} of {tag}")
+            for record in records:
+                games += 1
+                plies += record["ply_count"]
+                results[record["result"]] += 1
+                terminations[record["termination"]] += 1
+            print(f"Self-play {games}/{options.games} games · {dict(results)} · "
+                  f"{time.perf_counter() - started:.0f}s", flush=True)
 
     head = client.json(f"/git/ref/heads/{branch}")["object"]["sha"]
     return {"type": "bulk_self_play", "schema_version": 1, "series": tag, "archive_commit": head,

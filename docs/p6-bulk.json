@@ -1,0 +1,60 @@
+{
+  "p5": {
+    "games": 1000,
+    "plies": 336934,
+    "results": {
+      "0-1": 214,
+      "1-0": 582,
+      "1/2-1/2": 204
+    },
+    "terminations": {
+      "checkmate": 796,
+      "claimed_fifty_moves": 118,
+      "dead_position": 31,
+      "claimed_threefold": 53,
+      "stalemate": 2
+    },
+    "jobs": 4,
+    "wall_seconds": 211.736250891,
+    "cpu_seconds": 792.4417950000001,
+    "cpu_cores": 3.7425891488365983,
+    "games_per_second": 4.722856836238171,
+    "shards": 20,
+    "compressed_bytes": 810339
+  },
+  "p6": {
+    "games": 1000,
+    "plies": 336934,
+    "results": {
+      "0-1": 214,
+      "1-0": 582,
+      "1/2-1/2": 204
+    },
+    "terminations": {
+      "checkmate": 796,
+      "claimed_fifty_moves": 118,
+      "dead_position": 31,
+      "claimed_threefold": 53,
+      "stalemate": 2
+    },
+    "jobs": 4,
+    "wall_seconds": 181.59010377700002,
+    "cpu_seconds": 716.172768,
+    "cpu_cores": 3.9438975643710688,
+    "games_per_second": 5.506908026375933,
+    "shards": 20,
+    "compressed_bytes": 810314
+  },
+  "base_seed": 1000000,
+  "p6_over_p5": 1.166012059506396,
+  "identical_games": 1000,
+  "nodes_per_version": 179085912,
+  "candidate_sha256": "fa022b9cc6b86dba9a64f6ab6ce0a0d2bb125bd91690350580f0ade3944e2455",
+  "identical_analyses": 1000,
+  "unique_prefixes": 1000,
+  "analysis_nodes_p0_p5_p6": [
+    1918740,
+    817034,
+    817034
+  ]
+}

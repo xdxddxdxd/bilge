@@ -419,3 +419,29 @@ Arama ve self-play komutları modelin sabit bir kopyasını kullanır. Her etkin
 python kaggle/compare_full_games.py --inference p4/chess_cli p5/chess_cli baseline.bwdl candidate.bwdl
 python kaggle/compare_full_games.py --inference --ordering p0 p0/chess_cli p5/chess_cli baseline.bwdl candidate.bwdl
 ```
+
+## P6 toplu üretim ve analiz tutarlılığı
+
+[Kaggle CPU ölçümü](https://www.kaggle.com/code/thisdoukan/bilge-p6-bulk/versions/1) P5 (`3b0a297`) ve P6 sürümlerini aynı oturumda dört işçiyle sırayla çalıştırdı. P6 tek bir işçi havuzu kullanır. Bir parça arşivlenirken sıradaki parça işlenebilir. En fazla iki parça bekler. Arşiv yazımı tek iş parçacığında ve sırayla yapılır. Yasal hamle varlığı kontrolü ilk uygun taşı bulunca durur.
+
+P0 başlangıç modeliyle 1.000.000–1.000.999 tohumları, %10 keşif, materyal modu ve 3 yarım hamle derinliği kullanıldı. Her sürüm 1.000 tam maç oynadı. 50 maçlık 20 parçanın sıkıştırması, bellek içi arşive yazılması, geri okunması ve doğrulanması süreye dahildir. Derleme, GitHub ağ trafiği, eğitim ve analiz karşılaştırması ölçüm dışındadır.
+
+| Ölçüm | P5 | P6 |
+| --- | ---: | ---: |
+| Geçen süre | 211,74 sn | 181,59 sn |
+| CPU süresi | 792,44 sn | 716,17 sn |
+| Ortalama kullanılan çekirdek | 3,74 | 3,94 |
+| Maç/sn | 4,72 | 5,51 |
+
+[Ölçüm kaydında](docs/p6-bulk.json) toplam süre %14,24 azaldı ve saniyedeki maç sayısı %16,60 arttı. Bu tek koşuda iş zamanlaması ve erken hamle kontrolü birlikte ölçüldü. Her maçın CLI çıktısı aynıydı. Sürüm başına 336.934 yarım hamle ve 179.085.912 kayıtlı arama düğümü vardı.
+
+Her maçtan bir hamle geçmişi seçildi. 1.000 farklı geçmişte eğitilmiş P0 adayıyla P0, P5 ve P6 aynı arama derinliğini, puanı ve eylemi verdi. P0 toplam 1.918.740, P5 ve P6 ayrı ayrı 817.034 düğüm ziyaret etti. Bu deney sabit derinlikte çıktı tutarlılığını ölçer. Elo veya zaman kontrollü oyun gücü ölçülmedi. 8 CTest ve 19 Python testi geçti.
+
+Linux üzerinde ayrı P5 ve P6 kaynak dizinleriyle aşağıdaki komutlar yeni bir çıktı dizininde çalıştırılır. Son komutun ürettiği report.json ve analysis.json dosyaları ile her sürümün games.jsonl.gz dosyası Kaggle çıktısında da bulunur.
+
+```sh
+mkdir measurements
+python kaggle/compare_bulk.py measurements/p5 4 baseline.bwdl p5/chess_cli --source p5-source
+python kaggle/compare_bulk.py measurements/p6 4 baseline.bwdl p6/chess_cli --source .
+python kaggle/compare_bulk.py measurements 4 candidate.bwdl p0/chess_cli p5/chess_cli p6/chess_cli
+```
