@@ -2,6 +2,7 @@
 #include "timing.hpp"
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -106,6 +107,33 @@ struct LeafEntry {
 constexpr std::size_t leaf_slots = 512;
 using LeafTable = std::vector<std::optional<LeafEntry>>;
 
+// Reuse successful replies across siblings, without assigning piece values.
+// A hint is only played if present in this node's complete legal move list.
+struct ReplyOrder {
+    std::array<Move, 2> recent{};
+
+    void remember(Move move) {
+        if (move != recent[0]) {
+            recent[1] = recent[0];
+            recent[0] = move;
+        }
+    }
+
+    void prioritize(std::vector<Move>& moves) const {
+        auto first = moves.begin();
+        for (const auto hint : recent) {
+            if (hint.from == no_square) {
+                break;
+            }
+            const auto found = std::find(first, moves.end(), hint);
+            if (found != moves.end()) {
+                std::rotate(first, found, found + 1);
+                ++first;
+            }
+        }
+    }
+};
+
 struct Search {
     const Evaluator& evaluate;
     std::size_t dead_budget;
@@ -115,6 +143,7 @@ struct Search {
     std::size_t nodes = 0;
     std::unordered_map<std::string, GameStatus> verified_statuses;
     LeafTable leaves;
+    std::array<ReplyOrder, search_depth> replies{};
 
     GameStatus position_status(const Game& game, std::size_t budget, RuleTiming* rule_timing) {
         if (budget == 0 || budget == material_only_dead_check || game.position().halfmove_clock() != 0) {
@@ -196,7 +225,7 @@ struct Search {
             return {score, std::nullopt};
         }
 
-        const auto moves = game.position().legal_moves();
+        auto moves = game.position().legal_moves();
         const auto draw = detail::measure(rules, [&] { return find_draw(game, status.claims, &moves, rule_timing); });
         NodeResult best{-infinity, std::nullopt};
         if (draw) {
@@ -207,6 +236,12 @@ struct Search {
             }
         }
 
+        // Preserve root tie-breaking and the full proof mode's unresolved paths.
+        auto* order = depth < search_depth && dead_budget == material_only_dead_check && evaluate
+            ? &replies[depth] : nullptr;
+        if (order) {
+            order->prioritize(moves);
+        }
         std::optional<std::string> unresolved_child;
         for (const auto move : moves) {
             detail::SearchAccess::apply(game, move);
@@ -231,6 +266,9 @@ struct Search {
             alpha = std::max(alpha, score);
             // Mate on the next move is the highest possible score here.
             if (alpha >= beta || score == search_mate_score - ply - 1) {
+                if (order) {
+                    order->remember(move);
+                }
                 return best;
             }
         }
@@ -240,6 +278,11 @@ struct Search {
         const auto unknown_upper_bound = std::max(lowest_mate_score - 1, search_mate_score - ply - 3);
         if (unresolved_child && *best.score < unknown_upper_bound) {
             return {std::nullopt, std::nullopt, std::move(unresolved_child)};
+        }
+        if (order && best.action) {
+            if (const auto* move = std::get_if<Move>(&*best.action)) {
+                order->remember(*move);
+            }
         }
         return best;
     }

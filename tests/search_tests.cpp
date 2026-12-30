@@ -23,12 +23,13 @@ bool any_claim(DrawClaims claims) {
 struct Reference {
     const Evaluator& evaluate;
     std::size_t nodes = 0;
+    std::size_t budget = default_dead_budget;
 
     // Simple Minimax with white as the maximizer and no pruning.
     int minimax(const Game& game, unsigned ply) {
         ++nodes;
         const bool at_limit = ply == search_depth;
-        const auto status = game.status(at_limit && !evaluate ? 0 : default_dead_budget);
+        const auto status = game.status(at_limit && !evaluate ? 0 : budget);
         if (status.winner) {
             const auto mate = search_mate_score - static_cast<int>(ply);
             return *status.winner == Color::white ? mate : -mate;
@@ -62,12 +63,13 @@ struct Reference {
     }
 };
 
-SearchResult compare_with_minimax(const Game& game, const Evaluator& evaluate = {}) {
-    Reference reference{evaluate};
+SearchResult compare_with_minimax(const Game& game, const Evaluator& evaluate = {},
+    std::size_t budget = default_dead_budget) {
+    Reference reference{evaluate, 0, budget};
     const auto white_score = reference.minimax(game, 0);
     const auto expected = game.position().turn() == Color::white ? white_score : -white_score;
-    const auto actual = search(game, evaluate);
-    const auto repeated = search(game, evaluate);
+    const auto actual = search(game, evaluate, budget);
+    const auto repeated = search(game, evaluate, budget);
     require(actual.score == expected && !actual.unresolved_fen, "Negamax and Minimax scores must agree");
     require(actual.action == repeated.action && actual.score == repeated.score &&
         actual.nodes == repeated.nodes, "search must repeat action, score and node count");
@@ -159,6 +161,23 @@ void evaluator_and_unknown() {
         "inconclusive rules must propagate as an unresolved search");
 }
 
+void reply_ordering() {
+    const Evaluator varied = [](const Position& position) {
+        int value = 0;
+        for (const auto c : position.repetition_key()) {
+            value = (value * 31 + static_cast<unsigned char>(c)) % 997;
+        }
+        return value - 498;
+    };
+    compare_with_minimax(Game{}, varied, material_only_dead_check);
+    compare_with_minimax(Game(Position::from_fen("7k/8/8/8/8/8/R7/K7 w - - 98 1")),
+        varied, material_only_dead_check);
+    const Game initial;
+    const auto tie = search(initial, [](const Position&) { return 0; }, material_only_dead_check);
+    require(tie.score == 0 && tie.action == SearchAction{initial.position().legal_moves().front()},
+        "reply ordering must preserve the first equal-scoring root move");
+}
+
 void leaf_transpositions() {
     std::size_t calls = 0;
     const Evaluator score = [&](const Position& p) {
@@ -211,6 +230,7 @@ int main() {
         draw_claims_and_history();
         evaluator_and_unknown();
         leaf_transpositions();
+        reply_ordering();
         proven_mate_after_unknown_move();
         return 0;
     } catch (const std::exception& error) {

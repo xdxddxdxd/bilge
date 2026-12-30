@@ -1,4 +1,4 @@
-"""Compare P0/P1/P2 or P2/P3 Release builds on complete games."""
+"""Compare Release builds on complete games, optionally measuring reply ordering."""
 import argparse
 import json
 from pathlib import Path
@@ -6,10 +6,12 @@ import subprocess
 import time
 
 
-def compare(engines, baseline, candidate, isolate_cache=False):
+def compare(engines, baseline, candidate, isolate_cache=False, ordering_base=None):
     if len(engines) not in (2, 3):
-        raise ValueError("Supply either P2 P3 or P0 P1 P2")
+        raise ValueError("Supply two or three CLI builds")
     paired = len(engines) == 2
+    if ordering_base and not paired:
+        raise ValueError("--ordering requires a reference build and P4")
     if isolate_cache and paired:
         raise ValueError("--isolate-cache requires P2, P3 without cache, P3")
     repeats = 2 if paired or isolate_cache else 1
@@ -25,6 +27,7 @@ def compare(engines, baseline, candidate, isolate_cache=False):
         if mixed:
             args.extend(["--black-model", str(black), "--moves", "h2h3", "g8f6", "g2g3", "h7h5"])
         reference = None
+        node_counts = [None] * len(engines)
         seconds = [0.0] * len(engines)
         if paired:
             order = [1, 0, 0, 1] if index % 2 else [0, 1, 1, 0]
@@ -41,18 +44,31 @@ def compare(engines, baseline, candidate, isolate_cache=False):
             game = json.loads(raw)
             if game["status"] != "complete" or not game["result"]:
                 raise ValueError(f"Incomplete game {index} on build {side}")
+            if ordering_base:
+                # Compare all other fields, including exploration, depth and claims.
+                counts = [m["search"].pop("nodes") for m in game["moves"] if "search" in m]
+                if not counts or any(type(n) is not int or n <= 0 for n in counts):
+                    raise ValueError("Missing or invalid search node counts")
+                if node_counts[side] is not None and counts != node_counts[side]:
+                    raise ValueError(f"Non-repeatable search at game {index} on build {side}")
+                node_counts[side] = counts
             if reference is not None and game != reference:
                 raise ValueError(f"Different game {index} on build {side}")
             reference = game
         row = {"seed": seed, "white": white.name, "black": black.name,
                "plies": len(game["moves"]) + (4 if mixed else 0),
-               "nodes": sum(m.get("search", {}).get("nodes", 0) for m in game["moves"]),
+               "nodes": [sum(counts) for counts in node_counts] if ordering_base else
+                        sum(m.get("search", {}).get("nodes", 0) for m in game["moves"]),
                "termination": game["termination"], "result": game["result"], "seconds": seconds}
         print(json.dumps(row), flush=True)
         rows.append(row)
     totals = [sum(row["seconds"][i] for row in rows) for i in range(len(engines))]
     report = {"games": rows, "seconds": totals, "runs_per_case": repeats}
-    if paired:
+    if ordering_base:
+        nodes = [sum(row["nodes"][i] for row in rows) for i in range(2)]
+        report.update(builds=[ordering_base, "p4"], nodes=nodes, node_reduction=1 - nodes[1] / nodes[0])
+        report[f"p4_over_{ordering_base}"] = totals[0] / totals[1]
+    elif paired:
         report.update(builds=["p2", "p3"], p3_over_p2=totals[0] / totals[1])
     elif isolate_cache:
         report.update(builds=["p2", "direct", "cached"], direct_over_p2=totals[0] / totals[1],
@@ -66,10 +82,11 @@ def compare(engines, baseline, candidate, isolate_cache=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ordering", choices=("p0", "p3"), help="reference build to compare against P4")
     parser.add_argument("--isolate-cache", action="store_true",
                         help="compare P2, P3 without cache and P3 with cache")
     parser.add_argument("engines", type=Path, nargs="+")
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     args = parser.parse_args()
-    compare([path.resolve() for path in args.engines], args.baseline, args.candidate, args.isolate_cache)
+    compare([path.resolve() for path in args.engines], args.baseline, args.candidate, args.isolate_cache, args.ordering)

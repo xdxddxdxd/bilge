@@ -387,3 +387,19 @@ Aynı P0 ağırlıklarıyla iki sürümü karşılaştırmak için aşağıdaki 
 python kaggle/compare_full_games.py p2/chess_cli p3/chess_cli baseline.bwdl candidate.bwdl
 python kaggle/compare_full_games.py --isolate-cache p2/chess_cli direct/chess_cli p3/chess_cli baseline.bwdl candidate.bwdl
 ```
+
+## P4 hamle sıralaması
+
+Model kullanılan hızlı kural modunda arama, her iç derinlikte son iki başarılı yanıtı önce dener. Öneriler o konumun yasal hamleleri arasından seçilir ve her aramada sıfırlanır. Kök sırası, beraberlik taleplerinin önceliği ve tam kural modu değişmedi. Yeni testler Minimax ile skor eşitliğini, tekrarlanabilirliği ve eşit skorda ilk kök hamlesinin korunmasını kontrol eder.
+
+| Kaggle CPU oturumu | Referans | P4 | Hız oranı |
+| --- | ---: | ---: | ---: |
+| [P3 karşılaştırması](https://www.kaggle.com/code/thisdoukan/bilge-p4-full-games/versions/1) | 6,879 sn | 2,567 sn | 2,68× |
+| [P0 karşılaştırması](https://www.kaggle.com/code/thisdoukan/bilge-p4-full-games/versions/2) | 46,110 sn | 2,437 sn | 18,92× |
+
+Her satır ayrı bir oturumda aynı altı tam maçın iki tekrarı üzerinden ölçülen ortalama toplam süreyi gösterir. Her maçta sürümler dönüşümlü çalıştırıldı. Her oturumda 24 maç oynandı. [Ham ölçümler](docs/p4-full-games.json) aynı açılış, model, keşif ve tohum ayarlarını kullanır. Düğüm sayısı dışında tüm maç çıktıları eşleşti. Her sürümde tekrarların hamle bazında düğüm sayıları da eşleşti. Altı maçta 837 yarım hamle için kaydedilen arama düğümü toplamı 1.710.769'dan 646.005'e indi (%62,24 azalma). 8 CTest ve 18 Python testi geçti. Bu ölçümler üç yarım hamlelik arama ve materyal moduyla sınırlıdır. Eğitim, ağ aktarımı ve oyun gücü ölçülmedi.
+
+```sh
+python kaggle/compare_full_games.py --ordering p3 p3/chess_cli p4/chess_cli baseline.bwdl candidate.bwdl
+python kaggle/compare_full_games.py --ordering p0 p0/chess_cli p4/chess_cli baseline.bwdl candidate.bwdl
+```
