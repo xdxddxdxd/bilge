@@ -5,16 +5,30 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace chess {
 namespace detail {
 
 // Only for search nodes whose status has already been established as ongoing.
 struct SearchAccess {
-    static bool apply(Game& game, Move move) { return game.apply_move(move); }
+    static std::size_t leaf_index(const Game& game) {
+        // Reuse the key already built by apply_move. It only selects a slot.
+        const auto& key = game.history_.empty() ? game.initial_key_ : game.history_.back().key;
+        return std::hash<std::string>{}(key);
+    }
+
+    // Only the moves generated at this node enter these two paths.
+    static void apply(Game& game, Move move) {
+        auto next = game.position_;
+        const auto undo = next.make_generated_move(move);
+        game.record_move(next, undo);
+    }
 
     static DrawClaims claims(const Game& game, Move move, RuleTiming* timing) {
-        return game.prospective_claims(move, timing);
+        auto next = game.position_;
+        (void)next.make_generated_move(move);
+        return game.claims_for(next, timing);
     }
 
     static bool can_announce_draw(const Game& game) {
@@ -82,6 +96,16 @@ struct NodeResult {
     std::optional<std::string> unresolved_fen = std::nullopt;
 };
 
+// Direct-mapped, local to one root and evaluator. Only exact raw evaluations
+// are stored, never a draw adjustment, mate distance or alpha-beta bound.
+struct LeafEntry {
+    Position position;
+    int score;
+};
+
+constexpr std::size_t leaf_slots = 512;
+using LeafTable = std::vector<std::optional<LeafEntry>>;
+
 struct Search {
     const Evaluator& evaluate;
     std::size_t dead_budget;
@@ -90,6 +114,7 @@ struct Search {
     SearchTiming* timing;
     std::size_t nodes = 0;
     std::unordered_map<std::string, GameStatus> verified_statuses;
+    LeafTable leaves;
 
     GameStatus position_status(const Game& game, std::size_t budget, RuleTiming* rule_timing) {
         if (budget == 0 || budget == material_only_dead_check || game.position().halfmove_clock() != 0) {
@@ -117,6 +142,23 @@ struct Search {
             return {};
         }
         ++nodes;
+        std::optional<LeafEntry>* slot = nullptr;
+        bool hit = false;
+        if (depth == 0 && !leaves.empty()) {
+            slot = &leaves[detail::SearchAccess::leaf_index(game) % leaf_slots];
+            hit = slot->has_value() && (*slot)->position == game.position();
+            if (hit) {
+                if (timing) {
+                    ++timing->leaf_cache_hits;
+                }
+                // In material mode a previously evaluated position is ongoing
+                // unless the history now permits a draw. Even a prospective
+                // third occurrence needs seven reversible plies.
+                if (dead_budget == material_only_dead_check && game.position().halfmove_clock() < 7) {
+                    return {(*slot)->score, std::nullopt};
+                }
+            }
+        }
         const bool zero_leaf = depth == 0 && !evaluate;
         auto* rules = timing ? &timing->rules : nullptr;
         auto* rule_timing = timing ? &timing->rule_breakdown : nullptr;
@@ -137,11 +179,14 @@ struct Search {
         }
 
         if (depth == 0) {
-            const auto score = detail::measure(timing ? &timing->model : nullptr, [&] {
+            const auto score = hit ? (*slot)->score : detail::measure(timing ? &timing->model : nullptr, [&] {
                 return evaluate(game.position());
             });
             if (score <= -lowest_mate_score || score >= lowest_mate_score) {
                 throw std::invalid_argument("evaluation score is in the reserved mate range");
+            }
+            if (slot && !hit) {
+                slot->emplace(game.position(), score);
             }
             if (score < 0 && detail::measure(rules, [&] {
                     return find_draw(game, status.claims, nullptr, rule_timing);
@@ -164,9 +209,7 @@ struct Search {
 
         std::optional<std::string> unresolved_child;
         for (const auto move : moves) {
-            if (!detail::SearchAccess::apply(game, move)) {
-                throw std::logic_error("search could not apply a generated legal move");
-            }
+            detail::SearchAccess::apply(game, move);
             auto child = visit(game, depth - 1, -beta, -alpha);
             if (!game.undo_move()) {
                 throw std::logic_error("search could not undo a generated legal move");
@@ -205,8 +248,9 @@ struct Search {
 } // namespace
 
 SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget, std::stop_token stop,
-    std::size_t witness_retry_budget, SearchTiming* timing) {
-    Search state{evaluate, dead_budget, witness_retry_budget, stop, timing, 0, {}};
+    std::size_t witness_retry_budget, SearchTiming* timing, bool cache_leaves) {
+    Search state{evaluate, dead_budget, witness_retry_budget, stop, timing, 0, {},
+        LeafTable(cache_leaves && evaluate ? leaf_slots : 0)};
     auto result = state.visit(game, search_depth, -infinity, infinity);
     if (stop.stop_requested()) {
         return {std::nullopt, std::nullopt, state.nodes, std::nullopt};

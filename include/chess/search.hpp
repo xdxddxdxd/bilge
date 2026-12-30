@@ -16,6 +16,7 @@ inline constexpr unsigned search_depth = 3;
 inline constexpr int search_mate_score = 1'000'000;
 
 // Scores are from the side-to-move perspective. Mate scores are reserved.
+// A cached evaluator must give the same score for equal positions within a search.
 // An empty evaluator assigns zero to ongoing positions at the depth limit.
 using Evaluator = std::function<int(const Position&)>;
 
@@ -39,6 +40,7 @@ struct SearchTiming {
     std::chrono::steady_clock::duration model{};
     RuleTiming rule_breakdown;
     std::size_t rule_cache_hits = 0;
+    std::size_t leaf_cache_hits = 0;
 
     bool operator==(const SearchTiming&) const = default;
 };
@@ -50,6 +52,6 @@ struct SearchTiming {
 // If provided, timing accumulates checks and evaluator work, even on a stop.
 [[nodiscard]] SearchResult search(Game game, const Evaluator& evaluate = {},
     std::size_t dead_budget = default_dead_budget, std::stop_token stop = {}, std::size_t witness_retry_budget = 0,
-    SearchTiming* timing = nullptr);
+    SearchTiming* timing = nullptr, bool cache_leaves = true);
 
 } // namespace chess

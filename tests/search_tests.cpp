@@ -159,6 +159,37 @@ void evaluator_and_unknown() {
         "inconclusive rules must propagate as an unresolved search");
 }
 
+void leaf_transpositions() {
+    std::size_t calls = 0;
+    const Evaluator score = [&](const Position& p) {
+        ++calls;
+        return -100 + static_cast<int>(p.halfmove_clock()) + static_cast<int>(p.en_passant());
+    };
+    std::size_t hits = 0;
+    const auto compare = [&](const Game& game) {
+        calls = 0;
+        const auto reference = search(game, score, material_only_dead_check, {}, 0, nullptr, false);
+        const auto uncached = calls;
+        calls = 0;
+        SearchTiming timing;
+        const auto cached = search(game, score, material_only_dead_check, {}, 0, &timing);
+        require(cached.score == reference.score && cached.action == reference.action &&
+            cached.nodes == reference.nodes && cached.unresolved_fen == reference.unresolved_fen,
+            "leaf table changed search results");
+        require(calls + timing.leaf_cache_hits == uncached, "leaf hit must save a model call");
+        hits += timing.leaf_cache_hits;
+    };
+    compare(Game{});
+    compare(Game(Position::from_fen("7k/8/8/8/8/8/R7/K7 w - - 96 1")));
+    Game history;
+    for (const auto move : {"g1f3", "g8f6", "f3g1", "f6g8", "b1c3", "b8c6"}) {
+        require(history.replay(*parse_coordinate(move)), "cache history fixture must replay");
+    }
+    compare(history);
+    require(hits > 0, "expected repeated leaves");
+    std::cout << "Leaf cache hits=" << hits << '\n';
+}
+
 void proven_mate_after_unknown_move() {
     const Game game(Position::from_fen("k7/8/1K6/5Q2/8/8/8/8 w - - 0 1"));
     constexpr std::size_t budget = 20;
@@ -179,6 +210,7 @@ int main() {
         terminal_positions();
         draw_claims_and_history();
         evaluator_and_unknown();
+        leaf_transpositions();
         proven_mate_after_unknown_move();
         return 0;
     } catch (const std::exception& error) {

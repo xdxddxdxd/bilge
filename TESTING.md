@@ -366,3 +366,24 @@ P2 bu örneklemde P1'in 1,62 katı hız sağladı. 8 CTest ve 18 Python testi ge
 ```sh
 python kaggle/compare_full_games.py p0/chess_cli p1/chess_cli p2/chess_cli baseline.bwdl candidate.bwdl
 ```
+
+## P3 tam maç karşılaştırması
+
+[İlk Kaggle ölçümünde](https://www.kaggle.com/code/thisdoukan/bilge-p3-full-games/versions/1) tek değişiklik 2.048 girişli yaprak önbelleğiydi. Altı maçlık sürenin 10,379 saniyeden 10,985 saniyeye çıkması nedeniyle bu yapı seçilmedi.
+
+[İkinci Kaggle ölçümünde](https://www.kaggle.com/code/thisdoukan/bilge-p3-full-games/versions/2) arama, düğümde üretilmiş yasal hamleleri yeniden liste oluşturmadan uyguladı. Dışarıdan gelen hamlelerin doğrulaması korundu. Her aramanın kendi 512 girişli tablosu yalnızca ham model puanını tutar. Tekrar anahtarı tablo gözünü seçer, isabet için tüm konum karşılaştırılır. Beraberlik hakları önbelleğe alınmaz. Materyal modunda yedi tersinir yarım hamleden önce, aynı konum daha önce değerlendirilmişse durum kontrolü de atlanabilir.
+
+| Sürüm | Altı tam maçın ortalama toplam süresi |
+| --- | ---: |
+| P2 (61a19c3) | 10,638 sn |
+| P3 önbellek kapalı | 6,062 sn |
+| P3 önbellek açık | 5,892 sn |
+
+[Ölçüm verileri](docs/p3-full-games.json) her oturum için ayrı kaydedildi. Her maç her sürümde iki defa oynandı. İkinci turda çalışma sırası ters çevrildi. İkinci oturumda 36 tam maçta her eşleşmenin JSON çıktısı aynı kaldı. Altı farklı maç 837 yarım hamle ve 1.710.769 düğüm içeriyor. 8 CTest ve 18 Python testi geçti. Bu örneklemde P3, P2'ye göre %44,6 daha az süre kullandı. Önbelleğin ek katkısı %2,8 süre tasarrufuydu. Bu küçük fark başka donanımlarda değişebilir. Ölçüm eğitim süresini veya farklı arama derinliklerini kapsamaz.
+
+Aynı P0 ağırlıklarıyla iki sürümü karşılaştırmak için aşağıdaki ilk komut kullanılabilir. İkinci komuttaki ara derleme için yalnızca `include/chess/search.hpp` dosyasındaki `cache_leaves` varsayılanı `false` yapıldı.
+
+```sh
+python kaggle/compare_full_games.py p2/chess_cli p3/chess_cli baseline.bwdl candidate.bwdl
+python kaggle/compare_full_games.py --isolate-cache p2/chess_cli direct/chess_cli p3/chess_cli baseline.bwdl candidate.bwdl
+```

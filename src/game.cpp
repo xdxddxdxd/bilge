@@ -1218,6 +1218,10 @@ DrawClaims Game::prospective_claims(Move intended, RuleTiming* timing) const {
     if (!detail::measure(timing ? &timing->legality : nullptr, [&] { return next.make_move(intended); })) {
         return {};
     }
+    return claims_for(next, timing);
+}
+
+DrawClaims Game::claims_for(const Position& next, RuleTiming* timing) const {
     const auto repetitions = detail::measure(timing ? &timing->repetition : nullptr, [&] {
         return occurrences(next.repetition_key());
     });
@@ -1257,9 +1261,13 @@ bool Game::apply_move(Move move) {
     if (!undo) {
         return false;
     }
-    history_.push_back({*undo, next.repetition_key()});
-    position_ = next;
+    record_move(next, *undo);
     return true;
+}
+
+void Game::record_move(const Position& next, const Undo& undo) {
+    history_.push_back({undo, next.repetition_key()});
+    position_ = next;
 }
 
 bool Game::undo_move() {

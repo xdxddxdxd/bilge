@@ -91,6 +91,8 @@ private:
     [[nodiscard]] std::size_t occurrences(const std::string& key) const;
     [[nodiscard]] DrawClaims prospective_claims(Move intended, RuleTiming* timing) const;
     [[nodiscard]] bool apply_move(Move move);
+    void record_move(const Position& next, const Undo& undo);
+    [[nodiscard]] DrawClaims claims_for(const Position& next, RuleTiming* timing) const;
 
     Position position_;
     std::string initial_key_;
