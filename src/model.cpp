@@ -87,10 +87,22 @@ WdlModel::Input WdlModel::encode(const Position& position) {
 
 WdlModel::ForwardPass WdlModel::forward(const Input& input) const {
     ForwardPass pass{};
+    // Keep the dense dot product's addition order, including the fractional clock.
+    // Checkpoint and training validation guarantee finite weights.
+    std::array<std::size_t, input_size> active;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < input_size; ++i) {
+        if (input[i] != 0.0) {
+            active[count++] = i;
+        }
+    }
     for (std::size_t neuron = 0; neuron < hidden_size; ++neuron) {
         const auto offset = neuron * (input_size + 1);
-        const auto sum = std::inner_product(input.begin(), input.end(), parameters_.data() + offset,
-            parameters_[offset + input_size]);
+        auto sum = parameters_[offset + input_size];
+        for (std::size_t j = 0; j < count; ++j) {
+            const auto i = active[j];
+            sum += input[i] * parameters_[offset + i];
+        }
         if (!std::isfinite(sum)) {
             throw std::runtime_error("non-finite model activation");
         }

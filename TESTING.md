@@ -332,3 +332,19 @@ Otomatik devam, tek notebook koşusunda her parçanın özel arşive yazıldığ
 Yönlendirmeli mat araması, şahların yanında en çok yedi piyon, kale veya vezir bulunan oyunsonlarını da kapsar. Bütçe elverdiğinde motor bu denetimi daha erken dener ve harcanan kısmı kalan bütçeden düşer. Arşivdeki belirsiz konumda piyon terfisi içeren 12 yarım hamlelik yasal mat dizisi doğrulandı. Yeni arama konumu oynanabilir olarak sınıflandırıyor.
 
 `8a34f4f19f84` Kaggle koşusu 243'ten 351 yarım hamleye ilerledi. Yedi yeni parça doğrulandı ve 12 test geçti. Aramanın incelediği bir konumda tek yasal hamle kale almaktı. Ölü konum denetimi artık küçük oyunsonlarında böyle bir zorunlu taş alımını izler. Testler, alım sonrasında piyon terfisi mümkün olan konum ile iki çıplak şah kalan konumu ayrı ayrı doğrular. [Kaggle raporu](https://github.com/xdxddxdxd/bilge/blob/test-results/reports/kaggle/archive-8a34f4f19f84-574494336caf417f9bddccfca49e57a6.json)
+
+## P1 ilk katman performansı
+
+[Kaggle CPU ölçümü](https://www.kaggle.com/code/thisdoukan/bilge-p1-benchmark/versions/2) P0 ve P1 Release derlemelerini aynı oturumda karşılaştırdı. P0 başlangıç modeli ve aday ağırlıklarıyla dört tohumda ilk 48 yarım hamle oynandı. Zaman alanları çıkarıldığında hamleler ve arama düğümleri dahil tüm JSON sonuçları eşleşti. 8 CTest ve 18 Python testi geçti.
+
+| Toplam süre | P0 | P1 |
+| --- | ---: | ---: |
+| Dört örnek | 15,598 sn | 5,502 sn |
+| Model | 11,639 sn | 1,634 sn |
+| Kurallar | 2,291 sn | 2,305 sn |
+
+Bu 192 yarım hamlede hız oranı 2,84 oldu. Tam maç veya eğitim süresi ayrıca ölçülmelidir. Yeniden çalıştırmak için iki CLI yolunu ve Kaggle P0 çıktısındaki iki ağırlık dosyasını şu sırayla verin.
+
+```sh
+python kaggle/compare_p1.py p0/chess_cli p1/chess_cli baseline.bwdl candidate.bwdl
+```
