@@ -62,7 +62,6 @@ struct SearchAccess {
 namespace {
 
 constexpr int infinity = search_mate_score + 1;
-constexpr int lowest_mate_score = search_mate_score - static_cast<int>(search_depth);
 
 std::optional<DrawClaimAction> draw_action(DrawClaims available, std::optional<Move> intended) {
     if (available.threefold) {
@@ -143,7 +142,9 @@ struct Search {
     std::size_t nodes = 0;
     std::unordered_map<std::string, GameStatus> verified_statuses;
     LeafTable leaves;
-    std::array<ReplyOrder, search_depth> replies{};
+    unsigned root_depth;
+    int lowest_mate_score = search_mate_score - static_cast<int>(root_depth);
+    std::array<ReplyOrder, max_search_depth> replies{};
 
     GameStatus position_status(const Game& game, std::size_t budget, RuleTiming* rule_timing) {
         if (budget == 0 || budget == material_only_dead_check || game.position().halfmove_clock() != 0) {
@@ -196,7 +197,7 @@ struct Search {
         const auto status = detail::measure(rules, [&] {
             return position_status(game, zero_leaf ? 0 : dead_budget, rule_timing);
         });
-        const auto ply = static_cast<int>(search_depth - depth);
+        const auto ply = static_cast<int>(root_depth - depth);
         if (status.winner) {
             return {-search_mate_score + ply, std::nullopt};
         }
@@ -237,7 +238,7 @@ struct Search {
         }
 
         // Preserve root tie-breaking and the full proof mode's unresolved paths.
-        auto* order = depth < search_depth && dead_budget == material_only_dead_check && evaluate
+        auto* order = depth < root_depth && dead_budget == material_only_dead_check && evaluate
             ? &replies[depth] : nullptr;
         if (order) {
             order->prioritize(moves);
@@ -291,10 +292,13 @@ struct Search {
 } // namespace
 
 SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget, std::stop_token stop,
-    std::size_t witness_retry_budget, SearchTiming* timing, bool cache_leaves) {
+    std::size_t witness_retry_budget, SearchTiming* timing, bool cache_leaves, unsigned depth) {
+    if (!valid_depth(depth)) {
+        throw std::invalid_argument("search depth must be 3, 4 or 5");
+    }
     Search state{evaluate, dead_budget, witness_retry_budget, stop, timing, 0, {},
-        LeafTable(cache_leaves && evaluate ? leaf_slots : 0)};
-    auto result = state.visit(game, search_depth, -infinity, infinity);
+        LeafTable(cache_leaves && evaluate ? leaf_slots : 0), depth};
+    auto result = state.visit(game, depth, -infinity, infinity);
     if (stop.stop_requested()) {
         return {std::nullopt, std::nullopt, state.nodes, std::nullopt};
     }

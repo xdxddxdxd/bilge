@@ -55,6 +55,8 @@ struct Options {
     std::size_t max_plies = 4;
     unsigned seconds = 60;
     unsigned exploration_percent = 10;
+    unsigned depth = search_depth;
+    std::optional<unsigned> black_depth;
     bool profile_timing = false;
     std::size_t progress_every = 0;
 };
@@ -96,6 +98,14 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             options.model = value();
         } else if (arg == "--black-model" && command == "self-play") {
             options.black_model = value();
+        } else if ((arg == "--depth" && (command == "search" || command == "self-play")) ||
+                   (arg == "--black-depth" && command == "self-play")) {
+            const auto depth = read_number<unsigned>(value(), "search depth");
+            if (!valid_depth(depth)) {
+                throw std::invalid_argument("search depth must be 3, 4 or 5");
+            }
+            if (arg == "--depth") options.depth = depth;
+            else options.black_depth = depth;
         } else if (arg == "--seed" && command == "self-play") {
             options.seed = read_number<std::uint64_t>(value(), "seed");
         } else if (arg == "--max-plies" && command == "self-play") {
@@ -104,7 +114,7 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             options.seconds = read_number<unsigned>(value(), "time limit");
         } else if (arg == "--exploration-percent" && command == "self-play") {
             options.exploration_percent = read_number<unsigned>(value(), "exploration percentage");
-        } else if (arg == "--profile-timing" && command == "self-play") {
+        } else if (arg == "--profile-timing" && (command == "self-play" || command == "search")) {
             options.profile_timing = true;
         } else if (arg == "--progress-every" && command == "self-play") {
             options.progress_every = read_number<std::size_t>(value(), "progress interval");
@@ -313,8 +323,14 @@ int show_search(Position position, const Options& options) {
     if (options.model) {
         evaluate = WdlModel::Inference(read_model(*options.model));
     }
-    const auto result = search(game, evaluate, options.dead_budget, {}, options.witness_retry_budget);
-    std::cout << "depth=" << search_depth << '\n';
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = search(game, evaluate, options.dead_budget, {}, options.witness_retry_budget,
+        nullptr, true, options.depth);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    std::cout << "depth=" << options.depth << '\n';
+    if (options.profile_timing) {
+        std::cout << "search_ns=" << std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count() << '\n';
+    }
     std::cout << "nodes=" << result.nodes << '\n';
     if (!result.score) {
         std::cout << "search=undetermined\nfen=" << *result.unresolved_fen << '\n';
@@ -384,10 +400,12 @@ int show_self_play(Position position, const Options& options) {
         };
     }
     const auto epsilon = static_cast<double>(options.exploration_percent) / 100.0;
+    const auto black_depth = options.black_depth.value_or(options.depth);
+    const bool first_white = (position.turn() == Color::white) == (options.moves.size() % 2 == 0);
     const auto result = play_self_game(std::move(position), evaluate_white,
         evaluate_black ? evaluate_black : evaluate_white,
         {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget,
-            options.profile_timing},
+            options.profile_timing, options.depth, black_depth},
         timelimit.get_token(), options.moves, progress);
     timer.request_stop();
 
@@ -426,7 +444,8 @@ int show_self_play(Position position, const Options& options) {
         std::cout << "{\"uci\":\"" << coordinate(move.move) << "\",\"exploration\":{\"policy\":\"epsilon_greedy\",\"epsilon\":"
                   << epsilon << ",\"explored\":" << (move.explored ? "true" : "false") << '}';
         if (move.search_nodes) {
-            std::cout << ",\"search\":{\"depth\":" << search_depth << ",\"nodes\":" << *move.search_nodes << '}';
+            const auto depth = first_white == (index % 2 == 0) ? options.depth : black_depth;
+            std::cout << ",\"search\":{\"depth\":" << depth << ",\"nodes\":" << *move.search_nodes << '}';
         }
         if (move.timing) {
             std::cout << ",\"timing\":";
@@ -480,10 +499,12 @@ void usage() {
         << "                 [--dead-budget N] [--witness-retry N] [--verify-history]\n"
         << "                 [--dead-check full|material]  (status, search and self-play)\n"
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
+        << "                 [--depth 3|4|5] [--profile-timing]\n"
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
         << "chess_cli model train BASELINE GAMES.tsv CANDIDATE EPOCHS RATE SHUFFLE_SEED [--compare-recipes]\n"
         << "chess_cli self-play --model FILE [--black-model FILE] [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
+        << "                    [--depth 3|4|5] [--black-depth 3|4|5]\n"
         << "                    [--moves MOVE ...]  (max plies counts only new moves)\n"
         << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N] [--profile-timing]\n"
         << "                    [--progress-every N]  (prints progress to stderr; --seconds 0 disables the timer)\n"

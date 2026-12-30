@@ -445,3 +445,31 @@ python kaggle/compare_bulk.py measurements/p5 4 baseline.bwdl p5/chess_cli --sou
 python kaggle/compare_bulk.py measurements/p6 4 baseline.bwdl p6/chess_cli --source .
 python kaggle/compare_bulk.py measurements 4 candidate.bwdl p0/chess_cli p5/chess_cli p6/chess_cli
 ```
+
+## P7 derinlik karşılaştırması
+
+[Kaggle deneyi](https://www.kaggle.com/code/thisdoukan/bilge-p7-depths/versions/1) P0 adayının aynı ağırlıklarını ve hızlı materyal modunu kullandı. [Sonuç dosyası](docs/p7-depths.json) her eşleşmeyi daha derin arama açısından verir. Varsayılan 3 yarım hamledir. `--depth` iki tarafın derinliğini belirler, `--black-depth` yalnızca siyahı değiştirir.
+
+| Yarım hamle | Ortalama arama | Medyan | Toplam düğüm |
+| --- | ---: | ---: | ---: |
+| 3 | 2,06 ms | 1,76 ms | 109.289 |
+| 4 | 10,14 ms | 9,26 ms | 634.735 |
+| 5 | 53,67 ms | 48,30 ms | 3.522.179 |
+
+Tüm derinlikler aynı 50 açılış ve 50 maç ortası örneğini sırayla analiz etti. Süreler motorun arama çağrısını kapsar. P6 ve P7'nin 3 yarım hamlede puanı, eylemi ve düğüm sayısı 100 örnekte eşleşti. Üç derinlikte küçük konumlarda Minimax karşılaştırması ve mat mesafesi doğrulandı. 8 CTest ve 19 Python testi geçti.
+
+| Eşleşme | Galibiyet | Beraberlik | Yenilgi | Puan | Beyaz puanı | Siyah puanı |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4–3 | 83 | 9 | 8 | %87,5 | %87 | %88 |
+| 5–3 | 84 | 0 | 16 | %84 | %68 | %100 |
+| 5–4 | 84 | 9 | 7 | %88,5 | %88 | %89 |
+
+P0 değerlendirme listesindeki ilk 50 açılışın her biri renkler değiştirilerek iki kez oynandı. Keşif ve süre sınırı kapalıydı. Beraberlik yarım puandır. 300 maç dört işçiyle 260,1 saniyede tamamlandı. Açılış çiftini örnek birimi kabul eden iki taraflı Hoeffding aralıkları üç karşılaştırma için Bonferroni düzeltmesiyle hesaplandı. Bağımsız açılış varsayımında eşzamanlı %95 alt sınırlar sırasıyla %65,6, %62,1 ve %66,6 oldu. Özellikle 5–3 sonuçlarındaki renk farkı bu örneklemle sınırlı yorumlanmalıdır. Eşit saat altında oynama ve dış rakiplere karşı Elo ölçülmedi.
+
+P0 çıktı klasörü candidate.bwdl, evaluation.json ve evaluation-games.jsonl.gz içermelidir. P6 karşılaştırması isteğe bağlıdır. Çıktı için yeni bir dizin kullanın.
+
+```sh
+python kaggle/compare_depths.py p7/chess_cli phase5-75210a02-841 depths --previous p6/chess_cli --jobs 4
+p7/chess_cli search --model candidate.bwdl --depth 5 --dead-check material --profile-timing
+p7/chess_cli self-play --model candidate.bwdl --depth 4 --black-depth 5 --dead-check material --seconds 0 --max-plies 20000 --exploration-percent 0
+```

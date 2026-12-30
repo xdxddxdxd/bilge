@@ -1,0 +1,90 @@
+{
+  "candidate_sha256": "fa022b9cc6b86dba9a64f6ab6ce0a0d2bb125bd91690350580f0ade3944e2455",
+  "jobs": 4,
+  "speed": {
+    "3": {
+      "mean_ms": 2.06022702,
+      "median_ms": 1.763464,
+      "nodes": 109289,
+      "positions": 100
+    },
+    "4": {
+      "mean_ms": 10.13781205,
+      "median_ms": 9.2583675,
+      "nodes": 634735,
+      "positions": 100
+    },
+    "5": {
+      "mean_ms": 53.67352921,
+      "median_ms": 48.301865,
+      "nodes": 3522179,
+      "positions": 100
+    }
+  },
+  "openings": 50,
+  "matches": 300,
+  "tournament_seconds": 260.108418509,
+  "p6_checked": true,
+  "results": {
+    "4v3": {
+      "wins": 83,
+      "draws": 9,
+      "losses": 8,
+      "score": 0.875,
+      "interval": [
+        0.6561966238198769,
+        1
+      ],
+      "white": 0.87,
+      "black": 0.88,
+      "pairs_won": 41,
+      "pairs_lost": 1,
+      "plies": 11812,
+      "endings": {
+        "checkmate": 91,
+        "claimed_fifty_moves": 5,
+        "dead_position": 2,
+        "claimed_threefold": 2
+      }
+    },
+    "5v3": {
+      "wins": 84,
+      "draws": 0,
+      "losses": 16,
+      "score": 0.84,
+      "interval": [
+        0.621196623819877,
+        1
+      ],
+      "white": 0.68,
+      "black": 1,
+      "pairs_won": 34,
+      "pairs_lost": 0,
+      "plies": 8402,
+      "endings": {
+        "checkmate": 100
+      }
+    },
+    "5v4": {
+      "wins": 84,
+      "draws": 9,
+      "losses": 7,
+      "score": 0.885,
+      "interval": [
+        0.6661966238198769,
+        1
+      ],
+      "white": 0.88,
+      "black": 0.89,
+      "pairs_won": 42,
+      "pairs_lost": 1,
+      "plies": 9686,
+      "endings": {
+        "checkmate": 91,
+        "claimed_fifty_moves": 3,
+        "claimed_threefold": 5,
+        "dead_position": 1
+      }
+    }
+  }
+}

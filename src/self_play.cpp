@@ -37,6 +37,9 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
         throw std::invalid_argument("self-play epsilon must be between zero and one");
     }
 
+    if (!valid_depth(options.white_depth) || !valid_depth(options.black_depth)) {
+        throw std::invalid_argument("self-play depth must be 3, 4 or 5");
+    }
     Game game(std::move(initial));
     std::mt19937_64 random(options.seed);
     for (const auto move : prefix) {
@@ -85,10 +88,12 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
         if (explore) {
             move = explore_move(game.position(), random);
         } else {
-            const auto& evaluate = game.position().turn() == Color::white ? white : black;
+            const bool whites_turn = game.position().turn() == Color::white;
+            const auto& evaluate = whites_turn ? white : black;
             const auto result = detail::measure(timing ? &timing->search : nullptr, [&] {
                 return search(game, evaluate, options.dead_budget, stop, options.witness_retry_budget,
-                    timing ? &timing->components : nullptr);
+                    timing ? &timing->components : nullptr, true,
+                    whites_turn ? options.white_depth : options.black_depth);
             });
             if (stop.stop_requested()) {
                 return {SelfPlayEnd::interrupted, std::move(moves), std::nullopt, std::nullopt, std::nullopt,

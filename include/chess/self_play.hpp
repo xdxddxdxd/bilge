@@ -22,6 +22,8 @@ struct SelfPlayOptions {
     std::size_t dead_budget = default_dead_budget;
     std::size_t witness_retry_budget = 0;
     bool profile_timing = false;
+    unsigned white_depth = search_depth;
+    unsigned black_depth = search_depth;
 };
 
 struct SelfPlayTiming {

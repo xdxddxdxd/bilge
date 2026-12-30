@@ -13,6 +13,10 @@
 namespace chess {
 
 inline constexpr unsigned search_depth = 3;
+inline constexpr unsigned max_search_depth = 5;
+constexpr bool valid_depth(unsigned depth) {
+    return depth >= search_depth && depth <= max_search_depth;
+}
 inline constexpr int search_mate_score = 1'000'000;
 
 // Scores are from the side-to-move perspective. Mate scores are reserved.
@@ -52,6 +56,6 @@ struct SearchTiming {
 // If provided, timing accumulates checks and evaluator work, even on a stop.
 [[nodiscard]] SearchResult search(Game game, const Evaluator& evaluate = {},
     std::size_t dead_budget = default_dead_budget, std::stop_token stop = {}, std::size_t witness_retry_budget = 0,
-    SearchTiming* timing = nullptr, bool cache_leaves = true);
+    SearchTiming* timing = nullptr, bool cache_leaves = true, unsigned depth = search_depth);
 
 } // namespace chess

@@ -24,11 +24,12 @@ struct Reference {
     const Evaluator& evaluate;
     std::size_t nodes = 0;
     std::size_t budget = default_dead_budget;
+    unsigned depth = search_depth;
 
     // Simple Minimax with white as the maximizer and no pruning.
     int minimax(const Game& game, unsigned ply) {
         ++nodes;
-        const bool at_limit = ply == search_depth;
+        const bool at_limit = ply == depth;
         const auto status = game.status(at_limit && !evaluate ? 0 : budget);
         if (status.winner) {
             const auto mate = search_mate_score - static_cast<int>(ply);
@@ -64,12 +65,12 @@ struct Reference {
 };
 
 SearchResult compare_with_minimax(const Game& game, const Evaluator& evaluate = {},
-    std::size_t budget = default_dead_budget) {
-    Reference reference{evaluate, 0, budget};
+    std::size_t budget = default_dead_budget, unsigned depth = search_depth) {
+    Reference reference{evaluate, 0, budget, depth};
     const auto white_score = reference.minimax(game, 0);
     const auto expected = game.position().turn() == Color::white ? white_score : -white_score;
-    const auto actual = search(game, evaluate, budget);
-    const auto repeated = search(game, evaluate, budget);
+    const auto actual = search(game, evaluate, budget, {}, 0, nullptr, true, depth);
+    const auto repeated = search(game, evaluate, budget, {}, 0, nullptr, true, depth);
     require(actual.score == expected && !actual.unresolved_fen, "Negamax and Minimax scores must agree");
     require(actual.action == repeated.action && actual.score == repeated.score &&
         actual.nodes == repeated.nodes, "search must repeat action, score and node count");
@@ -170,6 +171,13 @@ void reply_ordering() {
         return value - 498;
     };
     compare_with_minimax(Game{}, varied, material_only_dead_check);
+    for (unsigned depth : {3U, 4U, 5U}) {
+        compare_with_minimax(Game(Position::from_fen("7k/7p/8/8/8/8/P7/K7 w - - 0 1")),
+            varied, material_only_dead_check, depth);
+        const Game mate(Position::from_fen("7k/8/5KQ1/8/8/8/8/8 w - - 149 1"));
+        const auto win = search(mate, varied, material_only_dead_check, {}, 0, nullptr, true, depth);
+        require(win.score == search_mate_score - 1, "mate distance must be relative to requested depth");
+    }
     compare_with_minimax(Game(Position::from_fen("7k/8/8/8/8/8/R7/K7 w - - 98 1")),
         varied, material_only_dead_check);
     const Game initial;
