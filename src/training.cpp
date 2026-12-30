@@ -276,8 +276,11 @@ TrainingReport train_games(WdlModel& model, std::istream& input, const TrainingO
         all.push_back(&game);
     }
     report.unique_archive_positions = report.position_keys.size();
+    report.balanced = options.balanced;
     if (options.compare_recipes) {
         validate_recipes(model, all, options, report);
+    }
+    if (options.compare_recipes || options.balanced) {
         for (const auto& game : games) {
             for (const auto& example : game) {
                 report.position_keys.insert(encoded_position_key(example.position.flipped_colors()));

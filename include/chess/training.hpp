@@ -17,6 +17,7 @@ struct TrainingOptions {
     double learning_rate;
     std::uint64_t shuffle_seed;
     bool compare_recipes = false;
+    bool balanced = false;
 };
 
 struct ValidationFold {
