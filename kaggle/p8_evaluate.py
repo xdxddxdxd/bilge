@@ -18,13 +18,14 @@ from p8_train import ARMS, PARENT, RATE, SHUFFLE, sha, steps
 from pilot_evaluation import EvaluationOptions, choose_openings, candidate_score
 
 
-def summarize(matches):
+def summarize(matches, arms=(4, 5), comparisons=1):
+    labels = {0: "p0", 4: "d4", 5: "d5"}
     require(len(matches) == 400, "expected 400 games")
     scores = []
     pairs = []
     for index in range(200):
         a, b = matches[2*index:2*index+2]
-        require(a["opening"] == b["opening"] and a["white_arm"] == 4 and b["white_arm"] == 5,
+        require(a["opening"] == b["opening"] and (a["white_arm"], b["white_arm"]) == arms,
                 "incomplete color pair")
         x = candidate_score(a["result"], "white")
         y = candidate_score(b["result"], "black")
@@ -32,13 +33,13 @@ def summarize(matches):
         scores.extend([x, y])
         pairs.append((x + y) / 2)
     mean = statistics.mean(pairs)
-    radius = math.sqrt(math.log(2 / 0.05) / (2 * len(pairs)))
-    return dict(perspective="d4", games=len(scores), wins=scores.count(1), draws=scores.count(0.5),
+    radius = math.sqrt(math.log(2 * comparisons / 0.05) / (2 * len(pairs)))
+    return dict(perspective=labels[arms[0]], games=len(scores), wins=scores.count(1), draws=scores.count(0.5),
                 losses=scores.count(0), score=mean, as_white=statistics.mean(scores[::2]),
                 as_black=statistics.mean(scores[1::2]), pairs=len(pairs),
                 pairs_won=sum(s > 0.5 for s in pairs), pairs_lost=sum(s < 0.5 for s in pairs),
                 pairs_tied=pairs.count(0.5), hoeffding_95=[max(0, mean-radius), min(1, mean+radius)],
-                decision="d4" if mean-radius > 0.5 else "d5" if mean+radius < 0.5 else "inconclusive",
+                decision=labels[arms[0]] if mean-radius > 0.5 else labels[arms[1]] if mean+radius < 0.5 else "inconclusive",
                 plies=sum(g["ply_count"] for g in matches), endings=dict(Counter(g["termination"] for g in matches)))
 
 
@@ -61,7 +62,6 @@ def run(cli, folders, out, jobs, commit):
         models[arm], reports[arm] = model, report
     require(sha(models[4]) != sha(models[5]), "identical models")
     out.mkdir(parents=True, exist_ok=False)
-    run_id = str(uuid4())
     options = EvaluationOptions(pairs=200, opening_seed=810000000, opening_plies=8, jobs=jobs)
     openings = choose_openings(cli, models[4], options, seeds, positions)
     require(len({o["position_key"] for o in openings}) == 200 and
@@ -69,11 +69,19 @@ def run(cli, folders, out, jobs, commit):
     (out / "openings.json").write_text(json.dumps(openings))
     del positions
 
+    return tournament(cli, models, reports, openings, out, jobs, commit)
+
+
+def tournament(cli, models, reports, openings, out, jobs, commit, arms=(4, 5), comparisons=1):
+    run_id = str(uuid4())
+    require(len(openings) == 200 and set(arms) == set(models) and len(models) == 2,
+            "expected two models and 200 openings")
+
     def play(job):
         index, white = job
-        black = 9 - white
+        black = arms[1] if white == arms[0] else arms[0]
         opening = openings[index]
-        ordinal = 2 * index + white - 3
+        ordinal = 2 * index + arms.index(white) + 1
         command = [cli, "self-play", "--model", models[white], "--black-model", models[black],
                    "--depth", "5", "--black-depth", "5", "--exploration-percent", "0",
                    "--dead-check", "material", "--max-plies", "20000", "--seconds", "0",
@@ -96,14 +104,14 @@ def run(cli, folders, out, jobs, commit):
 
     matches = []
     start = time.perf_counter()
-    tasks = [(index, white) for index in range(200) for white in (4, 5)]
+    tasks = [(index, white) for index in range(200) for white in arms]
     with ThreadPoolExecutor(max_workers=jobs) as pool, gzip.open(out / "matches.jsonl.gz", "wt") as raw:
         for game in pool.map(play, tasks):
             raw.write(json.dumps(game, separators=(",", ":")) + "\n")
             matches.append({k: game[k] for k in ("ordinal", "opening", "white_arm", "result", "termination", "ply_count")})
             if len(matches) % 10 == 0:
                 print(len(matches), "/400", round(time.perf_counter()-start), flush=True)
-    summary = summarize(matches)
+    summary = summarize(matches, arms, comparisons)
     report = dict(run_id=run_id, engine_commit=commit, training=reports, jobs=jobs, depth=5,
                   seconds=time.perf_counter()-start, summary=summary, matches_sha256=sha(out / "matches.jsonl.gz"))
     (out / "results.json").write_text(json.dumps(matches))
