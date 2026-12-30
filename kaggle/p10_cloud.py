@@ -1,10 +1,12 @@
 """Run in a private notebook with Internet enabled and BILGE_ARCHIVE_TOKEN granted."""
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 ARCHIVE = "https://github.com/xdxddxdxd/bilge-archive.git"
 
@@ -17,6 +19,27 @@ def secret(role):
     return UserSecretsClient().get_secret("BILGE_ARCHIVE_TOKEN")
 
 
+def checkout(state, env):
+    """A failed first connection must not leave a partial checkout at the target."""
+    if state.exists():
+        return
+    state.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(5):
+        if attempt:
+            time.sleep(2**(attempt-1))
+        with tempfile.TemporaryDirectory(dir=state.parent) as temp:
+            clone = Path(temp) / "checkout"
+            try:
+                subprocess.run(["git", "clone", "--single-branch", "--branch", "p10",
+                                ARCHIVE, clone], check=True, env=env, timeout=300)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if attempt == 4:
+                    raise
+                continue
+            clone.rename(state)
+            return
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("role", choices=("kaggle", "colab"))
@@ -25,6 +48,8 @@ def main():
     parser.add_argument("--start", type=int, required=True)
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--takeover-after", type=int, default=300)
+    parser.add_argument("--status", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         ask = Path(tmp) / "askpass"
@@ -36,9 +61,7 @@ def main():
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS=str(ask), LC_ALL="C",
                    GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="credential.helper",
                    GIT_CONFIG_VALUE_0="", BILGE_ARCHIVE_TOKEN=secret(args.role))
-        if not args.state.exists():
-            subprocess.run(["git", "clone", "--single-branch", "--branch", "p10",
-                            ARCHIVE, args.state], check=True, env=env)
+        checkout(args.state, env)
         for option in ("--push", "--fetch"):
             flags = ["--push"] if option == "--push" else []
             url = subprocess.check_output(["git", "-C", args.state, "remote", "get-url",
@@ -50,9 +73,15 @@ def main():
             parser.error("invalid start, rounds or CPU count")
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         try:
-            from p10 import cycle
+            from p10 import SIZE, cycle, exchange, folder, progress, read
+            if args.status:
+                exchange(args.state, env, read_only=True)
+                directory = folder(args.state, args.start)
+                print(json.dumps(progress(directory, read(directory / "plan.json"), SIZE)))
+                return
             for n in range(args.start, args.start + args.rounds):
-                cycle(args.cli, args.state, n, not args.full, args.role, jobs, True, 36000, git_env=env)
+                cycle(args.cli, args.state, n, not args.full, args.role, jobs, True, 36000, git_env=env,
+                      takeover_after=args.takeover_after)
         finally:
             sys.path.pop(0)
 

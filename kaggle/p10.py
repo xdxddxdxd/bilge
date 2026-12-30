@@ -1,10 +1,9 @@
-"""Bilge P11. Verify archived rounds and replay each match before promotion."""
+"""Bilge P12. Verify archived rounds and replay each match before promotion."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gzip
 import json
 import math
-import os
 import re
 from pathlib import Path
 import subprocess
@@ -13,6 +12,7 @@ import time
 import zlib
 from uuid import NAMESPACE_URL, uuid5
 
+from p12_sync import IdleTimer, Superseded, exchange, progress
 from round_integrity import (check_match, check_training, evidence, fingerprint, held_out,
                              replay_export, replay_matches)
 from archive import INITIAL_FEN, publish_bytes, require, validate_game
@@ -274,12 +274,14 @@ def evaluate(cli, state, cfg, role, pool, sync):
 
     pending = [i for i in range(cfg["pairs"]) if role in ("all", owner(i))
                and not reusable(pair_path(d, i), 2, (d / "decision.json").exists())]
-    tasks = [(i, arm) for i in pending for arm in (1, 0)]
-    results = pool.map(play, tasks)
-    for i in pending:
-        publish_bytes(pair_path(d, i), pack([next(results), next(results)]))
-        print("pair", i, flush=True)
-        sync()
+    # Bound work already in flight if the peer takes over during a disconnect.
+    for start in range(0, len(pending), 4):
+        batch = pending[start:start+4]
+        results = pool.map(play, [(i, arm) for i in batch for arm in (1, 0)])
+        for i in batch:
+            publish_bytes(pair_path(d, i), pack([next(results), next(results)]))
+            print("pair", i, flush=True)
+            sync()
 
 
 def promote(cfg, score):
@@ -364,67 +366,117 @@ def verify_history(cli, state):
     return current
 
 
-def exchange(state, git_env=None):
-    """Use a dedicated private p10 checkout. Only append files, never force push."""
-    def git(*args, check=True):
-        return subprocess.run(["git", "-C", state, "-c", "user.name=Bilge",
-                               "-c", "user.email=bilge@localhost", *args], check=check, env=git_env,
-                              stdout=subprocess.PIPE, text=True, encoding="utf-8")
-
-    require(git("branch", "--show-current").stdout.strip() == "p10" and
-            Path(git("rev-parse", "--show-toplevel").stdout.strip()).resolve() == state.resolve(),
-            "use a dedicated p10 checkout")
-    git("add", "--", *[x for x in ("rounds", "models") if (state / x).is_dir()])
-    if git("diff", "--cached", "--quiet", check=False).returncode:
-        git("commit", "-m", "P10 checkpoint")
-    for delay in (1, 2, 4, 8, 16):
-        git("pull", "--rebase", "origin", "p10")
-        if not git("push", "origin", "HEAD:p10", check=False).returncode:
-            return
-        time.sleep(delay)
-    raise RuntimeError("push failed, local checkpoints preserved")
-
-
-def cycle(cli, state, n, pilot, role, jobs, online, timeout, git_env=None):
-    if online:
-        exchange(state, git_env)
-    cfg = plan(state, n, pilot)
+def cycle(cli, state, n, pilot, role, jobs, online, timeout, git_env=None, *,
+          takeover_after=300, poll=30, interval=90):
+    """Each role owns its share until a single, durable takeover wins a Git push."""
+    require(takeover_after >= 0 and poll > 0 and interval >= 0, "invalid checkpoint timing")
     d = folder(state, n)
     deadline = time.monotonic()+timeout
-    last = 0
+    last = None
+    marker = d / "takeover.json"
 
-    def sync(force=False):
-        nonlocal last
-        if online and (force or time.monotonic()-last > 90):
-            exchange(state, git_env)
-            last = time.monotonic()
+    def checkpoint():
+        while True:
+            try:
+                exchange(state, git_env, number=n, role=role)
+                return
+            except ConnectionError:
+                if time.monotonic() >= deadline:
+                    raise
+                print("waiting for archive; takeover disabled while offline", flush=True)
+                time.sleep(poll)
 
-    def wait(ready):
-        sync(True)
-        while not ready():
-            require(online and time.monotonic() < deadline, "waiting for peer, resume same round")
-            time.sleep(45)
-            sync(True)
-
+    if online:
+        checkpoint()
+    cfg = plan(state, n, pilot)
     if (d / "decision.json").exists():
         active(state, n+1)
         return
     require(n == latest(state), "non-contiguous round")
-    save(d / "workers" / (role + ".json"), dict(engine=cfg["engine"], binary_sha256=sha(cli)))
+
+    def report():
+        status = progress(d, cfg, SIZE)
+        print(json.dumps(dict(status, worker=role)), flush=True)
+        return status
+
+    def sync(force=False):
+        nonlocal last
+        if online and (force or last is None or time.monotonic()-last >= interval):
+            checkpoint()
+            last = time.monotonic()
+            report()
+
+    def identity(name):
+        save(d / "workers" / (name + ".json"), dict(engine=cfg["engine"], binary_sha256=sha(cli)))
+
+    def owns_all():
+        if marker.exists():
+            claim = read(marker)
+            require(claim["id"] == cfg["id"], "wrong takeover round")
+            if claim["role"] != role:
+                raise Superseded(f"round {n} assigned to {claim['role']}")
+            return True
+        return role == "all"
+
+    owns_all()
+    identity(role)
+    sync(True)
+
+    def wait(ready):
+        """Return False only when this worker must fill in the peer's missing work."""
+        timer = IdleTimer(takeover_after)
+        sync(True)
+        while not ready():
+            require(online and time.monotonic() < deadline, "waiting for peer, resume same round")
+            status = progress(d, cfg, SIZE)
+            if not owns_all() and timer.stalled(status, time.monotonic()):
+                # No missing work is produced until the claim is confirmed remotely.
+                save(marker, dict(id=cfg["id"], role=role, phase=status["phase"]))
+                identity("all")
+                sync(True)
+                print(f"{role} taking over round {n}", flush=True)
+                return False
+            time.sleep(poll)
+            sync(True)
+        return True
+
+    def trained():
+        return (d / "training.json").exists()
+
+    def done():
+        return (d / "decision.json").exists()
+
+    def games_ready():
+        return all(shard(d, i).exists() for i in range(cfg["games"]//SIZE))
+
+    def pairs_ready():
+        return all(pair_path(d, i).exists() for i in range(cfg["pairs"]))
+
     with ThreadPoolExecutor(jobs) as pool:
-        generate(cli, state, cfg, role, pool, sync)
-        sync(True)
-        if role != "colab":
-            wait(lambda: all(shard(d,i).exists() for i in range(cfg["games"]//SIZE)))
-            if not (d / "training.json").exists():
-                fit(cli, state, cfg)
-        wait(lambda: (d / "training.json").exists())
-        evaluate(cli, state, cfg, role, pool, sync)
-        sync(True)
-        if role != "colab":
-            wait(lambda: all(pair_path(d,i).exists() for i in range(cfg["pairs"])))
-            decide(cli, state, cfg)
-        wait(lambda: (d / "decision.json").exists())
+        while not done():
+            assignment = "all" if owns_all() else role
+            trainer = assignment != "colab"
+            if not trained():
+                generate(cli, state, cfg, assignment, pool, sync)
+                if trainer:
+                    if not wait(games_ready):
+                        continue
+                    if not trained():
+                        fit(cli, state, cfg)
+                if not wait(trained):
+                    continue
+            if done():
+                break
+            evaluate(cli, state, cfg, assignment, pool, sync)
+            if trainer:
+                if not wait(pairs_ready):
+                    continue
+                if not done():
+                    decide(cli, state, cfg)
+            if not wait(done):
+                continue
+    active(state, n+1)
+    report()
 
 
 def main():
@@ -438,24 +490,33 @@ def main():
     parser.add_argument("--sync", action="store_true")
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--timeout", type=int, default=36000)
+    parser.add_argument("--takeover-after", type=int, default=300, help="Idle seconds before takeover; 0 disables")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--status", action="store_true")
     modes.add_argument("--verify", action="store_true")
     modes.add_argument("--play", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(args.start > 0 and args.rounds > 0 and args.jobs > 0, "invalid counts")
+    if args.status:
+        if args.sync:
+            exchange(args.state, read_only=True)
+        d = folder(args.state, args.start)
+        print(json.dumps(progress(d, read(d / "plan.json"), SIZE)))
+        return
     if args.verify:
         verify_history(args.cli, args.state)
         return
     if args.play is not None:
         if args.sync:
-            exchange(args.state)
+            exchange(args.state, read_only=True)
         require(args.play and args.play[0] in ("search", "self-play") and "--model" not in args.play,
                 "use search or self-play without --model")
         n = latest(args.state)
         subprocess.run([args.cli, *args.play, "--model", active(args.state, n)], check=True)
         return
     for n in range(args.start, args.start+args.rounds):
-        cycle(args.cli, args.state, n, not args.full, args.role, args.jobs, args.sync, args.timeout)
+        cycle(args.cli, args.state, n, not args.full, args.role, args.jobs, args.sync, args.timeout,
+              takeover_after=args.takeover_after)
 
 
 if __name__ == "__main__":

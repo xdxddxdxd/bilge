@@ -38,6 +38,12 @@ def evidence(state, d, cfg, info, size):
             require(identity["engine"] == cfg["engine"] and
                     re.fullmatch("[a-f0-9]{64}", identity["binary_sha256"]), "wrong worker identity")
         files.extend(workers)
+        marker = d / "takeover.json"
+        if marker.exists():
+            claim = json.loads(marker.read_bytes())
+            require("all" in roles and claim["id"] == cfg["id"] and claim["role"] in roles
+                    and claim["role"] in ("kaggle", "colab"), "invalid takeover")
+            files.append(marker)
     for group, count, width in (("games", cfg["games"]//size, 5), ("pairs", cfg["pairs"], 4)):
         expected = [d / group / f"{i:0{width}d}.gz" for i in range(count)]
         require(set((d / group).glob("*.gz")) == set(expected), f"incomplete or extra {group} in {d}")
