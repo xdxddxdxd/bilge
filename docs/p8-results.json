@@ -1,0 +1,117 @@
+{
+  "run_id": "a00ac175-0a54-4f9b-bcd2-56c380d0e70f",
+  "engine_commit": "c9ad2f2a2779a93c91a311d01e0f0e6e47e1ef40",
+  "training": {
+    "4": {
+      "run_id": "920afcf0-cfd0-4e83-8c5d-55e2294394b7",
+      "engine_commit": "b899f96b9d4ca4be5284704cf8b6b1af18602e58",
+      "parent_sha256": "fa022b9cc6b86dba9a64f6ab6ce0a0d2bb125bd91690350580f0ade3944e2455",
+      "parent_steps": 673868,
+      "depth": 4,
+      "games": 5000,
+      "first_seed": 8000000,
+      "attempts": 5025,
+      "duplicates": 25,
+      "results": {
+        "1-0": 1433,
+        "0-1": 2429,
+        "1/2-1/2": 1138
+      },
+      "plies": 776441,
+      "jobs": 4,
+      "generation_seconds": 2234.1999403460004,
+      "rate": 0.01,
+      "epochs": 1,
+      "shuffle_seed": 800001,
+      "exploration_percent": 10,
+      "data_sha256": "d55a2c2747a010023591b529897e0dc1c429ee6db9886d6cc90d7a0ae0ff386c",
+      "raw_sha256": "302694e96ffa5fccd7c18dc9480e0176e48ace14dad3807fc4812c2c663cb8b8",
+      "training": {
+        "games": 5000,
+        "examples": 776441,
+        "win_examples": 268404,
+        "draw_examples": 241066,
+        "loss_examples": 266971,
+        "training_steps": 2226750,
+        "recipe": "game_balanced_color_flip",
+        "updates_per_epoch": 1552882,
+        "unique_archive_positions": 611297,
+        "epoch_loss": 0.7779431441518729,
+        "unique_positions": 1219554,
+        "model_sha256": "ae8ca5ab42f33f8bd9fda0dee7a542df7216be8a36aad1850188a180f06165f2",
+        "keys_sha256": "54f80d9bfe2ed76a9bc1c681bdde1d6469bd3901b647bb9ad8cf2dedd04c6da6"
+      },
+      "training_seconds": 101.92645534900021
+    },
+    "5": {
+      "run_id": "b4ed772c-d7ee-417c-b58c-29c99c6ece2f",
+      "engine_commit": "b899f96b9d4ca4be5284704cf8b6b1af18602e58",
+      "parent_sha256": "fa022b9cc6b86dba9a64f6ab6ce0a0d2bb125bd91690350580f0ade3944e2455",
+      "parent_steps": 673868,
+      "depth": 5,
+      "games": 1000,
+      "first_seed": 9000000,
+      "attempts": 1007,
+      "duplicates": 7,
+      "results": {
+        "0-1": 707,
+        "1/2-1/2": 44,
+        "1-0": 249
+      },
+      "plies": 95723,
+      "jobs": 4,
+      "generation_seconds": 1888.289322142,
+      "rate": 0.01,
+      "epochs": 1,
+      "shuffle_seed": 800001,
+      "exploration_percent": 10,
+      "data_sha256": "c9c6b89cc479a02703ffecb3de1e3f26deb0c858b070618f858b41ae6cfc5414",
+      "raw_sha256": "5b8f892800ae4f95ec4dea199125036b5d6c7e09421018ea648ee2f89774e300",
+      "training": {
+        "games": 1000,
+        "examples": 95723,
+        "win_examples": 43559,
+        "draw_examples": 8854,
+        "loss_examples": 43310,
+        "training_steps": 865314,
+        "recipe": "game_balanced_color_flip",
+        "updates_per_epoch": 191446,
+        "unique_archive_positions": 76428,
+        "epoch_loss": 0.5073138502753276,
+        "unique_positions": 152632,
+        "model_sha256": "41b19ddc76de06d6d6932627e321731633d538c94f88b57c4a6d35f6d035fc02",
+        "keys_sha256": "8f2bae93fa360fdfebd5d6858ba0fc1aa8b6027433d0f0db4ce0b052884ae9d2"
+      },
+      "training_seconds": 13.923183635999976
+    }
+  },
+  "jobs": 4,
+  "depth": 5,
+  "seconds": 1390.248934457,
+  "summary": {
+    "perspective": "d4",
+    "games": 400,
+    "wins": 307,
+    "draws": 10,
+    "losses": 83,
+    "score": 0.78,
+    "as_white": 0.94,
+    "as_black": 0.62,
+    "pairs": 200,
+    "pairs_won": 122,
+    "pairs_lost": 6,
+    "pairs_tied": 72,
+    "hoeffding_95": [
+      0.683967720868008,
+      0.8760322791319921
+    ],
+    "decision": "d4",
+    "plies": 37257,
+    "endings": {
+      "checkmate": 390,
+      "claimed_fifty_moves": 7,
+      "claimed_threefold": 3
+    }
+  },
+  "matches_sha256": "0c1cb80435242723e9f8af5945527372b36db7b1f3787aafae2d2564268ae260"
+}

@@ -473,3 +473,18 @@ python kaggle/compare_depths.py p7/chess_cli phase5-75210a02-841 depths --previo
 p7/chess_cli search --model candidate.bwdl --depth 5 --dead-check material --profile-timing
 p7/chess_cli self-play --model candidate.bwdl --depth 4 --black-depth 5 --dead-check material --seconds 0 --max-plies 20000 --exploration-percent 0
 ```
+
+## P8 veri ve turnuva doğrulaması
+
+[Bağımsız denetim](https://www.kaggle.com/code/thisdoukan/bilge-p8-audit/versions/1) her iki eğitim grubunun ham verisini TSV satırlarıyla, aday ağırlıklarını ve konum anahtarlarını kayıtlı SHA-256 değerleriyle karşılaştırdı. [Denetim sonuçları](docs/p8-audit.json) 5.000 ve 1.000 benzersiz maçı doğruluyor. Ham oyunlar ve ağırlıklar özel Kaggle çıktılarındadır.
+
+Değerlendirmede iki adayın P8 eğitim konumları ve renk dönüşümleri dışlandı. Sekiz rastgele yarım hamlelik 200 farklı açılışın her biri renkler değiştirilerek iki kez oynandı. Arama derinliği 5, ölü konum modu material, keşif %0 ve süre sınırı kapalıydı. 400 maç 37.257 yarım hamlede tamamlandı. 390 mat, 7 elli hamle talebi ve 3 üçlü tekrar talebi kaydedildi. D4 beyazla 187 galibiyet, 2 beraberlik, 11 yenilgi ve siyahla 120 galibiyet, 8 beraberlik, 72 yenilgi aldı. D4 122 açılış çiftini kazandı, 72 çifti eşit bitirdi ve 6 çift kaybetti. Bağımsız açılış varsayımıyla iki taraflı %95 Hoeffding aralığı %68,4–87,6 oldu.
+
+Linux üzerinde her çıktı dizini yeni olmalıdır. Üretim ve turnuva kaynak sürümleri sırasıyla b899f96 ve c9ad2f2 idi. P0 ağırlık dosyasının SHA-256 değeri başlangıçta denetlenir.
+
+```sh
+python tests/p8_tests.py build/chess_cli
+python kaggle/p8_train.py build/chess_cli candidate.bwdl p8-d4 4 "$(git rev-parse HEAD)"
+python kaggle/p8_train.py build/chess_cli candidate.bwdl p8-d5 5 "$(git rev-parse HEAD)"
+python kaggle/p8_evaluate.py build/chess_cli p8-d4 p8-d5 p8-match "$(git rev-parse HEAD)"
+```
