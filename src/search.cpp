@@ -7,6 +7,43 @@
 #include <utility>
 
 namespace chess {
+namespace detail {
+
+// Only for search nodes whose status has already been established as ongoing.
+struct SearchAccess {
+    static bool apply(Game& game, Move move) { return game.apply_move(move); }
+
+    static DrawClaims claims(const Game& game, Move move, RuleTiming* timing) {
+        return game.prospective_claims(move, timing);
+    }
+
+    static bool can_announce_draw(const Game& game) {
+        const auto clock = game.position_.halfmove_clock();
+        if (clock >= 99) {
+            return true;
+        }
+        const auto count = game.history_.size();
+        if (clock < 7 || count < 7) {
+            return false;
+        }
+        // Two earlier occurrences must have the next side to move. Each
+        // return takes at least four plies, including the proposed return.
+        const auto first = game.first_repetition_ply();
+        const auto key = [&](std::size_t ply) -> const std::string& {
+            return ply == 0 ? game.initial_key_ : game.history_[ply - 1].key;
+        };
+        for (auto later = count - 3; later >= first + 4; later -= 2) {
+            for (auto earlier = later; earlier >= first + 4; earlier -= 2) {
+                if (key(earlier - 4) == key(later)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+};
+
+} // namespace detail
 namespace {
 
 constexpr int infinity = search_mate_score + 1;
@@ -22,23 +59,17 @@ std::optional<DrawClaimAction> draw_action(DrawClaims available, std::optional<M
     return std::nullopt;
 }
 
-bool can_announce_draw(const Game& game) {
-    // The third occurrence needs two cycles of at least four plies each.
-    const auto halfmove = game.position().halfmove_clock();
-    return halfmove >= 99 || (halfmove >= 7 && game.ply_count() >= 7);
-}
-
 std::optional<DrawClaimAction> find_draw(const Game& game, DrawClaims available,
-    const std::vector<Move>& moves, RuleTiming* timing) {
+    const std::vector<Move>* moves, RuleTiming* timing) {
     if (auto claim = draw_action(available, std::nullopt)) {
         return claim;
     }
-    if (!can_announce_draw(game)) {
+    if (!detail::SearchAccess::can_announce_draw(game)) {
         return std::nullopt;
     }
-    // The caller already established that the game is ongoing.
-    for (const auto move : moves) {
-        if (auto claim = draw_action(game.draw_claims_after(move, 0, timing), move)) {
+    const auto generated = moves ? std::vector<Move>{} : game.position().legal_moves();
+    for (const auto move : moves ? *moves : generated) {
+        if (auto claim = draw_action(detail::SearchAccess::claims(game, move, timing), move)) {
             return claim;
         }
     }
@@ -112,17 +143,16 @@ struct Search {
             if (score <= -lowest_mate_score || score >= lowest_mate_score) {
                 throw std::invalid_argument("evaluation score is in the reserved mate range");
             }
-            if (score < 0 && (status.claims.threefold || status.claims.fifty_moves ||
-                (can_announce_draw(game) && detail::measure(rules, [&] {
-                    return find_draw(game, status.claims, game.position().legal_moves(), rule_timing);
-                })))) {
+            if (score < 0 && detail::measure(rules, [&] {
+                    return find_draw(game, status.claims, nullptr, rule_timing);
+                })) {
                 return {0, std::nullopt};
             }
             return {score, std::nullopt};
         }
 
         const auto moves = game.position().legal_moves();
-        const auto draw = detail::measure(rules, [&] { return find_draw(game, status.claims, moves, rule_timing); });
+        const auto draw = detail::measure(rules, [&] { return find_draw(game, status.claims, &moves, rule_timing); });
         NodeResult best{-infinity, std::nullopt};
         if (draw) {
             best = {0, *draw};
@@ -134,7 +164,7 @@ struct Search {
 
         std::optional<std::string> unresolved_child;
         for (const auto move : moves) {
-            if (!game.replay(move)) {
+            if (!detail::SearchAccess::apply(game, move)) {
                 throw std::logic_error("search could not apply a generated legal move");
             }
             auto child = visit(game, depth - 1, -beta, -alpha);

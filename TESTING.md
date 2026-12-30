@@ -348,3 +348,21 @@ Bu 192 yarım hamlede hız oranı 2,84 oldu. Tam maç veya eğitim süresi ayrı
 ```sh
 python kaggle/compare_p1.py p0/chess_cli p1/chess_cli baseline.bwdl candidate.bwdl
 ```
+
+## P2 tam maç karşılaştırması
+
+[Kaggle CPU koşusunda](https://www.kaggle.com/code/thisdoukan/bilge-p2-full-games/versions/2) P0 (`ddd55f4`), P1 (`4238492`) ve P2 Release derlemeleri aynı oturumda sırayla çalıştı. P2 arama sırasında devam ettiği doğrulanmış konumların durumunu yeniden hesaplamaz. Hamleyle üçlü tekrar talebini araştırmadan önce geri döndürülebilir geçmişte sıradaki taraf için iki eş konum bulunup bulunmadığına bakar. 50 hamle eşiği ayrı değerlendirilir. Genel oyun API'si kendi kontrollerini korur.
+
+Her sürümde başlangıç ve aday modelleri ikişer maç kendi kendine, iki maç da aynı açılıştan renk değiştirerek birbirine karşı oynadı. Arama derinliği 3, ölü konum denetimi `material` idi. Profil sayaçları kapalıydı. Ölçüm CLI başlatma ve model yüklemeyi içerir. Sürüm sırası döndürüldü. [Maç bazında sonuçlar](docs/p2-full-games.json) altı farklı maç ve sürüm başına 837 yarım hamle kapsar. Her maçın CLI çıktısı üç sürümde eşleşti. Sürüm başına toplam 1.710.769 düğüm arandı.
+
+| Sürüm | Toplam süre | P0'a göre hız |
+| --- | ---: | ---: |
+| P0 | 45,964 sn | 1,00× |
+| P1 | 17,226 sn | 2,67× |
+| P2 | 10,618 sn | 4,33× |
+
+P2 bu örneklemde P1'in 1,62 katı hız sağladı. 8 CTest ve 18 Python testi geçti. Sonuç tek oturumdaki bu altı maçla sınırlıdır. Eğitim, arşiv aktarımı ve tam ölü konum denetimi ölçülmedi.
+
+```sh
+python kaggle/compare_full_games.py p0/chess_cli p1/chess_cli p2/chess_cli baseline.bwdl candidate.bwdl
+```

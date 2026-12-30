@@ -54,6 +54,8 @@ struct RuleTiming {
     bool operator==(const RuleTiming&) const = default;
 };
 
+namespace detail { struct SearchAccess; }
+
 class Game {
 public:
     explicit Game(Position position = Position::from_fen());
@@ -79,6 +81,7 @@ public:
     [[nodiscard]] bool undo_move();
 
 private:
+    friend struct detail::SearchAccess;
     struct Entry {
         Undo undo;
         std::string key;

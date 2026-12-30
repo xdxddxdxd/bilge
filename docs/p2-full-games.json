@@ -1,0 +1,101 @@
+{
+  "builds": [
+    "p0",
+    "p1",
+    "p2"
+  ],
+  "games": [
+    {
+      "seed": 1000000,
+      "white": "baseline.bwdl",
+      "black": "baseline.bwdl",
+      "plies": 90,
+      "nodes": 159469,
+      "termination": "checkmate",
+      "result": "0-1",
+      "seconds": [
+        4.949383194999996,
+        2.427195405999896,
+        1.2247997989999249
+      ]
+    },
+    {
+      "seed": 1000001,
+      "white": "candidate.bwdl",
+      "black": "candidate.bwdl",
+      "plies": 181,
+      "nodes": 372991,
+      "termination": "claimed_threefold",
+      "result": "1/2-1/2",
+      "seconds": [
+        9.336472313000058,
+        2.9565694630000507,
+        1.7724158229999603
+      ]
+    },
+    {
+      "seed": 202612050001,
+      "white": "candidate.bwdl",
+      "black": "baseline.bwdl",
+      "plies": 137,
+      "nodes": 316999,
+      "termination": "checkmate",
+      "result": "1-0",
+      "seconds": [
+        7.6681086309999955,
+        2.3102416259999927,
+        1.5641585040000336
+      ]
+    },
+    {
+      "seed": 1000003,
+      "white": "baseline.bwdl",
+      "black": "baseline.bwdl",
+      "plies": 58,
+      "nodes": 210920,
+      "termination": "checkmate",
+      "result": "0-1",
+      "seconds": [
+        5.8632012020000275,
+        2.3349971149999647,
+        1.111510626999916
+      ]
+    },
+    {
+      "seed": 1000002,
+      "white": "candidate.bwdl",
+      "black": "candidate.bwdl",
+      "plies": 309,
+      "nodes": 452577,
+      "termination": "dead_position",
+      "result": "1/2-1/2",
+      "seconds": [
+        13.195379988000013,
+        5.5616243709999935,
+        3.7792634429999907
+      ]
+    },
+    {
+      "seed": 202612050001,
+      "white": "baseline.bwdl",
+      "black": "candidate.bwdl",
+      "plies": 62,
+      "nodes": 197813,
+      "termination": "checkmate",
+      "result": "0-1",
+      "seconds": [
+        4.951825011999972,
+        1.6357437140000002,
+        1.1654144720000659
+      ]
+    }
+  ],
+  "seconds": [
+    45.96437034100006,
+    17.226371694999898,
+    10.617562667999891
+  ],
+  "p1_over_p0": 2.6682560410757663,
+  "p2_over_p1": 1.6224412545186284,
+  "p2_over_p0": 4.329088678659875
+}

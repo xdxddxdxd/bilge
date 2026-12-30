@@ -127,6 +127,18 @@ void draw_claims_and_history() {
     const auto current = search(repetition);
     require(current.score == 0 && current.action == SearchAction{DrawClaimAction{Claim::threefold, std::nullopt}},
         "an existing threefold claim needs no intended move");
+
+    // The first matching position is after a pawn move, with six plies
+    // between occurrences and a different side to move at the root.
+    Game longer(Position::from_fen("7k/8/8/8/8/8/R3P3/K7 w - - 0 1"));
+    for (const auto move : {"e2e3", "h8g8", "a2b2", "g8g7", "b2c2", "g7h8",
+                            "c2a2", "h8g8", "a2b2", "g8g7", "b2c2", "g7h8"}) {
+        require(longer.replay(*parse_coordinate(move)), "six-ply repetition fixture must replay");
+    }
+    const auto intended = *parse_coordinate("c2a2");
+    require(longer.draw_claims_after(intended).threefold, "third occurrence after pawn move");
+    require(search(longer).action == SearchAction{DrawClaimAction{Claim::threefold, intended}},
+        "search must find a six-ply repetition after an irreversible move");
 }
 
 void evaluator_and_unknown() {
