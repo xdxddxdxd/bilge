@@ -43,6 +43,32 @@ def summarize(matches, arms=(4, 5), comparisons=1):
                 plies=sum(g["ply_count"] for g in matches), endings=dict(Counter(g["termination"] for g in matches)))
 
 
+def match_game(cli, models, reports, openings, commit, arms, run_id, job):
+    index, white = job
+    black = arms[1] if white == arms[0] else arms[0]
+    opening = openings[index]
+    ordinal = 2 * index + arms.index(white) + 1
+    command = [cli, "self-play", "--model", models[white], "--black-model", models[black],
+               "--depth", "5", "--black-depth", "5", "--exploration-percent", "0",
+               "--dead-check", "material", "--max-plies", "20000", "--seconds", "0",
+               "--seed", opening["seed"], "--moves", *opening["moves"]]
+    started = datetime.now(timezone.utc).isoformat()
+    result = json.loads(subprocess.check_output(command))
+    require(result["status"] == "complete" and all(move["search"]["depth"] == 5 and
+            not move["exploration"]["explored"] for move in result["moves"]), f"invalid game {ordinal}")
+    moves = [{"uci": u} for u in opening["moves"]] + result["moves"]
+    players = {color: {"model_id": "wdl-v1-sha256-" + reports[arm]["training"]["model_sha256"],
+                       "search": {"algorithm": "alphabeta", "depth": 5}}
+               for color, arm in (("white", white), ("black", black))}
+    game = dict(result, type="game", schema_version=1, run_id=run_id, ordinal=ordinal,
+                game_id=f"{run_id}:{ordinal}:0", attempt=0, partition="evaluation_internal",
+                engine_commit=commit, players=players, white_arm=white, opening=opening,
+                initial_fen=INITIAL_FEN, moves=moves, ply_count=len(moves), seed=opening["seed"],
+                started_at=started, ended_at=datetime.now(timezone.utc).isoformat(), dead_check="material")
+    validate_game(game)
+    return game
+
+
 def run(cli, folders, out, jobs, commit):
     models, reports, positions, seeds = {}, {}, set(), {SHUFFLE}
     for arm, folder in folders.items():
@@ -78,29 +104,7 @@ def tournament(cli, models, reports, openings, out, jobs, commit, arms=(4, 5), c
             "expected two models and 200 openings")
 
     def play(job):
-        index, white = job
-        black = arms[1] if white == arms[0] else arms[0]
-        opening = openings[index]
-        ordinal = 2 * index + arms.index(white) + 1
-        command = [cli, "self-play", "--model", models[white], "--black-model", models[black],
-                   "--depth", "5", "--black-depth", "5", "--exploration-percent", "0",
-                   "--dead-check", "material", "--max-plies", "20000", "--seconds", "0",
-                   "--seed", opening["seed"], "--moves", *opening["moves"]]
-        started = datetime.now(timezone.utc).isoformat()
-        result = json.loads(subprocess.check_output(command))
-        require(result["status"] == "complete" and all(move["search"]["depth"] == 5 and
-                not move["exploration"]["explored"] for move in result["moves"]), f"invalid game {ordinal}")
-        moves = [{"uci": u} for u in opening["moves"]] + result["moves"]
-        players = {color: {"model_id": "wdl-v1-sha256-" + reports[arm]["training"]["model_sha256"],
-                           "search": {"algorithm": "alphabeta", "depth": 5}}
-                   for color, arm in (("white", white), ("black", black))}
-        game = dict(result, type="game", schema_version=1, run_id=run_id, ordinal=ordinal,
-                    game_id=f"{run_id}:{ordinal}:0", attempt=0, partition="evaluation_internal",
-                    engine_commit=commit, players=players, white_arm=white, opening=opening,
-                    initial_fen=INITIAL_FEN, moves=moves, ply_count=len(moves), seed=opening["seed"],
-                    started_at=started, ended_at=datetime.now(timezone.utc).isoformat(), dead_check="material")
-        validate_game(game)
-        return game
+        return match_game(cli, models, reports, openings, commit, arms, run_id, job)
 
     matches = []
     start = time.perf_counter()

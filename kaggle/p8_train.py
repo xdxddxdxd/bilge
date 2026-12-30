@@ -56,6 +56,23 @@ def train(cli, parent, out, count, plies):
     return dict(metrics, unique_positions=positions, model_sha256=sha(target), keys_sha256=sha(out / "positions.gz"))
 
 
+def generate_game(cli, parent, depth, commit, run_id, player, base, ordinal):
+    seed = base + ordinal - 1
+    started = datetime.now(timezone.utc).isoformat()
+    raw = json.loads(subprocess.check_output([cli, "self-play", "--model", parent, "--depth", str(depth),
+                "--seed", str(seed), "--max-plies", "20000", "--seconds", "0",
+                "--exploration-percent", "10", "--dead-check", "material"]))
+    require(raw["status"] == "complete" and all(m["exploration"]["explored"] or
+            m["search"]["depth"] == depth for m in raw["moves"]), f"incomplete or invalid game {seed}")
+    record = dict(raw, type="game", schema_version=1, partition="self_play", run_id=run_id,
+                  ordinal=ordinal, attempt=0, game_id=f"{run_id}:{ordinal}:0", engine_commit=commit,
+                  started_at=started, ended_at=datetime.now(timezone.utc).isoformat(), initial_fen=INITIAL_FEN,
+                  seed=str(seed), dead_check="material", witness_retry_budget=0, exploration_percent=10,
+                  players={"white": player, "black": player}, ply_count=len(raw["moves"]))
+    validate_game(record)
+    return record
+
+
 def run(cli, parent, out, depth, jobs, commit, limit=None):
     require(sha(parent) == PARENT, "unexpected parent")
     count, base = ARMS[depth]
@@ -67,20 +84,7 @@ def run(cli, parent, out, depth, jobs, commit, limit=None):
     player = {"model_id": "wdl-v1-sha256-" + PARENT, "search": {"algorithm": "alphabeta", "depth": depth}}
 
     def play(ordinal):
-        seed = base + ordinal - 1
-        started = datetime.now(timezone.utc).isoformat()
-        raw = json.loads(subprocess.check_output([cli, "self-play", "--model", parent, "--depth", str(depth),
-                    "--seed", str(seed), "--max-plies", "20000", "--seconds", "0",
-                    "--exploration-percent", "10", "--dead-check", "material"]))
-        require(raw["status"] == "complete" and all(m["exploration"]["explored"] or
-                m["search"]["depth"] == depth for m in raw["moves"]), f"incomplete or invalid game {seed}")
-        record = dict(raw, type="game", schema_version=1, partition="self_play", run_id=run_id,
-                      ordinal=ordinal, attempt=0, game_id=f"{run_id}:{ordinal}:0", engine_commit=commit,
-                      started_at=started, ended_at=datetime.now(timezone.utc).isoformat(), initial_fen=INITIAL_FEN,
-                      seed=str(seed), dead_check="material", witness_retry_budget=0, exploration_percent=10,
-                      players={"white": player, "black": player}, ply_count=len(raw["moves"]))
-        validate_game(record)
-        return record
+        return generate_game(cli, parent, depth, commit, run_id, player, base, ordinal)
 
     started = time.perf_counter()
     accepted, attempts, plies = 0, 0, 0
