@@ -44,6 +44,9 @@ struct TrainingReport {
 // Printable form of the repetition key, independent of the move counters.
 [[nodiscard]] std::string encoded_position_key(const Position& position);
 
+// Replay without fitting weights. Optionally report the position after the opening.
+void validate_games(std::istream& input, std::ostream& output, std::size_t opening_plies);
+
 // Read a validated archive export, replay each game, then train on pre-move positions.
 [[nodiscard]] TrainingReport train_games(WdlModel& model, std::istream& input, const TrainingOptions& options);
 

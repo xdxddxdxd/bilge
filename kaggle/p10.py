@@ -1,26 +1,36 @@
-"""Bilge P10. One trainer (Kaggle), disjoint deterministic workers, immutable rounds."""
+"""Bilge P11. Verify archived rounds and replay each match before promotion."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gzip
 import json
 import math
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
 import time
+import zlib
 from uuid import NAMESPACE_URL, uuid5
 
-from archive import publish_bytes, require, validate_game
+from round_integrity import (check_match, check_training, evidence, fingerprint, held_out,
+                             replay_export, replay_matches)
+from archive import INITIAL_FEN, publish_bytes, require, validate_game
 from p8_train import generate_game, sha, steps, train
 from p8_evaluate import match_game
 from pilot_dataset import Dataset, export_games, game_trajectory
 from pilot_evaluation import EvaluationOptions, candidate_score, choose_openings
 
 A = "ae8ca5ab42f33f8bd9fda0dee7a542df7216be8a36aad1850188a180f06165f2"
-ENGINE = "1fbee179accf0ab5816faa6953b130f3c01dc1a7"
+LEGACY_ENGINE = "1fbee179accf0ab5816faa6953b130f3c01dc1a7"
 ROOT = dict(model=A, steps=2226750, source="thisdoukan/bilge-p8-d4/1")
 SIZE = 10
+
+# Independent audit of the two unsealed rounds in bilge-archive@635d757.
+LEGACY = {
+    1: "57727894540f8af14d3302f56cb67384081aacad36a333d451044c01d3806f46",
+    2: "95c69c2bea7aff7bb468c3b5107d9c73922075a61755e6a18bded7ce99c06ff9",
+}
 
 
 def save(path, value):
@@ -32,6 +42,7 @@ def read(path):
 
 
 def model(state, digest):
+    require(re.fullmatch("[a-f0-9]{64}", digest), "invalid model ID")
     return state / "models" / (digest + ".bwdl")
 
 
@@ -48,6 +59,16 @@ def active(state, n):
         d = folder(state, j)
         decision = read(d / "decision.json")
         cfg = read(d / "plan.json")
+        info = read(d / "training.json")
+        verify_plan(cfg, j, digest)
+        proof = evidence(state, d, cfg, info, SIZE)
+        check_training(state, d, cfg, info)
+        if cfg["recipe"] == 1:
+            require(LEGACY.get(j) == fingerprint([proof, decision]), "unverified legacy history")
+        else:
+            require(decision["evidence"] == proof, "round files changed")
+            require(decision == score_round(state, cfg, info, proof), "decision differs from matches")
+        require(decision["candidate"] == info["candidate"], "wrong candidate")
         passed = promote(cfg, decision["score"])
         require(cfg["parent"] == decision["parent"] == digest and
                 decision["promoted"] == passed and decision["pilot"] == cfg["pilot"] and
@@ -82,18 +103,59 @@ def records(path):
             yield record
 
 
+def configuration(n, pilot, parent, engine, recipe):
+    config = dict(engine=engine, parent=parent, round=n, pilot=pilot,
+                  games=60 if pilot else 10000, pairs=8 if pilot else 200,
+                  seed=1000000000 + 100000*n, recipe=recipe)
+    config["id"] = str(uuid5(NAMESPACE_URL, json.dumps(config, sort_keys=True)))
+    return config
+
+
+def verify_plan(cfg, n, parent):
+    require(type(cfg["pilot"]) is bool and cfg["recipe"] in (1, 2)
+            and re.fullmatch("[a-f0-9]{40}", cfg["engine"])
+            and (cfg["recipe"] == 2 or cfg["engine"] == LEGACY_ENGINE)
+            and cfg == configuration(n, cfg["pilot"], parent, cfg["engine"], cfg["recipe"]),
+            "invalid plan")
+
+
+def source_commit():
+    root = Path(__file__).resolve().parents[1]
+    return subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
+
+
 def plan(state, n, pilot):
     parent = active(state, n)
-    config = dict(engine=ENGINE, parent=parent.stem, round=n, pilot=pilot,
-                  games=60 if pilot else 10000, pairs=8 if pilot else 200,
-                  seed=1000000000 + 100000*n, recipe=1)
-    config["id"] = str(uuid5(NAMESPACE_URL, json.dumps(config, sort_keys=True)))
-    save(folder(state, n) / "plan.json", config)
-    return config
+    d = folder(state, n)
+    if (d / "decision.json").exists():
+        cfg = read(d / "plan.json")
+        verify_plan(cfg, n, parent.stem)
+        require(cfg["pilot"] == pilot, "wrong round type")
+        return cfg
+    cfg = configuration(n, pilot, parent.stem, source_commit(), 2)
+    save(d / "plan.json", cfg)
+    return cfg
 
 
 def shard(d, i):
     return d / "games" / f"{i:05d}.gz"
+
+
+def reusable(path, expected, frozen):
+    if not path.exists():
+        require(not frozen, f"missing frozen file: {path}")
+        return False
+    try:
+        require(sum(1 for _ in records(path)) == expected, "partial file")
+        return True
+    except (gzip.BadGzipFile, EOFError, zlib.error, ValueError, TypeError, KeyError):
+        if frozen:
+            raise
+        backup = path.parents[1] / "quarantine" / (path.name + "." + sha(path))
+        publish_bytes(backup, path.read_bytes())
+        path.unlink()
+        print("quarantined", backup, flush=True)
+        return False
 
 
 def generate(cli, state, cfg, role, pool, sync):
@@ -103,10 +165,10 @@ def generate(cli, state, cfg, role, pool, sync):
               "search": {"algorithm": "alphabeta", "depth": 4}}
 
     def play(ordinal):
-        return generate_game(cli, parent, 4, ENGINE, cfg["id"], player, cfg["seed"], ordinal)
+        return generate_game(cli, parent, 4, cfg["engine"], cfg["id"], player, cfg["seed"], ordinal)
 
     for i in range(cfg["games"] // SIZE):
-        if role not in ("all", owner(i)) or shard(d, i).exists():
+        if role not in ("all", owner(i)) or reusable(shard(d, i), SIZE, (d / "training.json").exists()):
             continue
         rows = list(pool.map(play, range(i*SIZE+1, (i+1)*SIZE+1)))
         publish_bytes(shard(d, i), pack(rows))
@@ -122,7 +184,11 @@ def fresh(state, cfg):
         for ordinal, g in enumerate(games, i*SIZE+1):
             require(g["run_id"] == cfg["id"] and g["ordinal"] == ordinal and
                     g["seed"] == str(cfg["seed"] + ordinal-1) and g["partition"] == "self_play"
-                    and g["engine_commit"] == ENGINE and g["status"] == "complete"
+                    and g["engine_commit"] == cfg["engine"] and g["status"] == "complete"
+                    and g["initial_fen"] == INITIAL_FEN and g["dead_check"] == "material"
+                    and g["attempt"] == 0 and g["exploration_percent"] == 10
+                    and all(m["exploration"]["epsilon"] == .1 and
+                            (m["exploration"]["explored"] or m["search"]["depth"] == 4) for m in g["moves"])
                     and all(g["players"][side]["model_id"] == "wdl-v1-sha256-" + cfg["parent"]
                             and g["players"][side]["search"]["depth"] == 4 for side in ("white", "black")),
                     "wrong shard")
@@ -204,9 +270,10 @@ def evaluate(cli, state, cfg, role, pool, sync):
     run = str(uuid5(NAMESPACE_URL, cfg["id"]+info["candidate"]))
 
     def play(job):
-        return match_game(cli, models, reports, info["openings"], ENGINE, (1, 0), run, job)
+        return match_game(cli, models, reports, info["openings"], cfg["engine"], (1, 0), run, job)
 
-    pending = [i for i in range(cfg["pairs"]) if role in ("all", owner(i)) and not pair_path(d,i).exists()]
+    pending = [i for i in range(cfg["pairs"]) if role in ("all", owner(i))
+               and not reusable(pair_path(d, i), 2, (d / "decision.json").exists())]
     tasks = [(i, arm) for i in pending for arm in (1, 0)]
     results = pool.map(play, tasks)
     for i in pending:
@@ -219,10 +286,9 @@ def promote(cfg, score):
     return not cfg["pilot"] and cfg["pairs"] >= 200 and score-math.sqrt(math.log(40)/(2*cfg["pairs"])) > .5
 
 
-def decide(state, cfg):
+def score_round(state, cfg, info, proof, cli=None):
     d = folder(state, cfg["round"])
-    info = read(d / "training.json")
-    scores = []
+    scores, matches = [], []
     require(len(info["openings"]) == cfg["pairs"] and info["parent"] == cfg["parent"], "wrong round")
     for i, opening in enumerate(info["openings"]):
         games = list(records(pair_path(d, i)))
@@ -231,26 +297,78 @@ def decide(state, cfg):
             require(game["white_arm"] == arm and game["opening"] == opening and
                     game["status"] == "complete" and game["partition"] == "evaluation_internal"
                     and game["ordinal"] == 2*i+2-arm, "invalid pairing")
+            check_match(game, cfg, info, opening)
+            matches.append(game)
             for side, is_candidate in (("white", arm), ("black", 1-arm)):
                 player = game["players"][side]
                 digest = info["candidate" if is_candidate else "parent"]
                 require(player["model_id"] == "wdl-v1-sha256-"+digest and
                         player["search"]["depth"] == 5, "wrong opponent")
             scores.append(candidate_score(game["result"], "white" if arm else "black"))
+    if cli is not None:
+        replay_matches(cli, matches)
     score = sum(scores) / len(scores)
     passed = promote(cfg, score)
     result = dict(score=score, wins=scores.count(1), draws=scores.count(.5), losses=scores.count(0),
                   promoted=passed, pilot=cfg["pilot"], parent=cfg["parent"], candidate=info["candidate"],
                   champion=info["candidate"] if passed else cfg["parent"])
-    save(d / "decision.json", result)
+    if cfg["recipe"] == 2:
+        result["evidence"] = proof
+    return result
+
+
+def audit_round(cli, state, cfg):
+    """Rebuild the data and replay moves before publishing any decision."""
+    n = cfg["round"]
+    d = folder(state, n)
+    verify_plan(cfg, n, cfg["parent"])
+    require(cfg == read(d / "plan.json"), "different plan on disk")
+    info = read(d / "training.json")
+    proof = evidence(state, d, cfg, info, SIZE)
+    check_training(state, d, cfg, info)
+    held_out(state, cfg, info)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        new, count, plies = dataset(state, cfg, out)
+        data = out / "games.tsv"
+        require((new, count, plies) == (info["unique"], info["metrics"]["games"], info["metrics"]["examples"])
+                and sha(data) == info["data_sha256"], "dataset differs from training")
+        replay_export(cli, data, count, plies)
+    result = score_round(state, cfg, info, proof, cli)
+    require(evidence(state, d, cfg, info, SIZE) == proof, "files changed during verification")
+    return result
+
+
+def decide(cli, state, cfg):
+    require(cfg["recipe"] == 2 and active(state, cfg["round"]).stem == cfg["parent"], "stale parent")
+    result = audit_round(cli, state, cfg)
+    save(folder(state, cfg["round"]) / "decision.json", result)
     print(result, flush=True)
 
 
-def exchange(state):
+def latest(state):
+    completed = {int(p.parent.name) for p in (state / "rounds").glob("*/decision.json")}
+    require(completed == set(range(1, len(completed)+1)), "gap in champion history")
+    return len(completed)+1
+
+
+def verify_history(cli, state):
+    n = latest(state)
+    current = active(state, n)
+    for j in range(1, n):
+        d = folder(state, j)
+        result = audit_round(cli, state, read(d / "plan.json"))
+        require(result == read(d / "decision.json"), f"wrong decision in round {j}")
+        print("verified", j, result["score"], flush=True)
+    print("champion", current.stem)
+    return current
+
+
+def exchange(state, git_env=None):
     """Use a dedicated private p10 checkout. Only append files, never force push."""
     def git(*args, check=True):
         return subprocess.run(["git", "-C", state, "-c", "user.name=Bilge",
-                               "-c", "user.email=bilge@localhost", *args], check=check,
+                               "-c", "user.email=bilge@localhost", *args], check=check, env=git_env,
                               stdout=subprocess.PIPE, text=True, encoding="utf-8")
 
     require(git("branch", "--show-current").stdout.strip() == "p10" and
@@ -267,9 +385,9 @@ def exchange(state):
     raise RuntimeError("push failed, local checkpoints preserved")
 
 
-def cycle(cli, state, n, pilot, role, jobs, online, timeout):
+def cycle(cli, state, n, pilot, role, jobs, online, timeout, git_env=None):
     if online:
-        exchange(state)
+        exchange(state, git_env)
     cfg = plan(state, n, pilot)
     d = folder(state, n)
     deadline = time.monotonic()+timeout
@@ -278,7 +396,7 @@ def cycle(cli, state, n, pilot, role, jobs, online, timeout):
     def sync(force=False):
         nonlocal last
         if online and (force or time.monotonic()-last > 90):
-            exchange(state)
+            exchange(state, git_env)
             last = time.monotonic()
 
     def wait(ready):
@@ -291,6 +409,8 @@ def cycle(cli, state, n, pilot, role, jobs, online, timeout):
     if (d / "decision.json").exists():
         active(state, n+1)
         return
+    require(n == latest(state), "non-contiguous round")
+    save(d / "workers" / (role + ".json"), dict(engine=cfg["engine"], binary_sha256=sha(cli)))
     with ThreadPoolExecutor(jobs) as pool:
         generate(cli, state, cfg, role, pool, sync)
         sync(True)
@@ -303,7 +423,7 @@ def cycle(cli, state, n, pilot, role, jobs, online, timeout):
         sync(True)
         if role != "colab":
             wait(lambda: all(pair_path(d,i).exists() for i in range(cfg["pairs"])))
-            decide(state, cfg)
+            decide(cli, state, cfg)
         wait(lambda: (d / "decision.json").exists())
 
 
@@ -318,17 +438,20 @@ def main():
     parser.add_argument("--sync", action="store_true")
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--timeout", type=int, default=36000)
-    parser.add_argument("--play", nargs=argparse.REMAINDER)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--verify", action="store_true")
+    modes.add_argument("--play", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(args.start > 0 and args.rounds > 0 and args.jobs > 0, "invalid counts")
+    if args.verify:
+        verify_history(args.cli, args.state)
+        return
     if args.play is not None:
         if args.sync:
             exchange(args.state)
         require(args.play and args.play[0] in ("search", "self-play") and "--model" not in args.play,
                 "use search or self-play without --model")
-        n = 1
-        while (folder(args.state, n) / "decision.json").exists():
-            n += 1
+        n = latest(args.state)
         subprocess.run([args.cli, *args.play, "--model", active(args.state, n)], check=True)
         return
     for n in range(args.start, args.start+args.rounds):

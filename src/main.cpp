@@ -281,6 +281,12 @@ int train_model(const std::filesystem::path& baseline, const std::filesystem::pa
 }
 
 int model_command(int argc, char** argv) {
+    if ((argc == 4 || argc == 5) && std::string_view(argv[2]) == "validate") {
+        std::ifstream input(argv[3]);
+        if (!input) throw std::invalid_argument("cannot open game export");
+        validate_games(input, std::cout, argc == 5 ? read_number<std::size_t>(argv[4], "opening plies") : 0);
+        return 0;
+    }
     if (argc >= 4 && std::string_view(argv[2]) == "predict") {
         const auto options = parse_options(argc, argv, 4, "model");
         const auto position = Position::from_fen(options.fen);
@@ -502,6 +508,7 @@ void usage() {
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
         << "                 [--depth 3|4|5] [--profile-timing]\n"
         << "chess_cli model init SEED FILE\n"
+        << "chess_cli model validate GAMES.tsv [OPENING_PLIES]\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
         << "chess_cli model train BASELINE GAMES.tsv CANDIDATE EPOCHS RATE SHUFFLE_SEED [--compare-recipes|--balanced]\n"
         << "chess_cli self-play --model FILE [--black-model FILE] [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"

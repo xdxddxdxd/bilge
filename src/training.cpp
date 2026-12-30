@@ -251,26 +251,48 @@ std::string encoded_position_key(const Position& position) {
     return encoded;
 }
 
-TrainingReport train_games(WdlModel& model, std::istream& input, const TrainingOptions& options) {
-    if (options.epochs == 0 || !std::isfinite(options.learning_rate) || options.learning_rate <= 0.0) {
-        throw std::invalid_argument("training requires a positive epoch count and finite learning rate");
-    }
+namespace {
+template<class Consume>
+void read_games(std::istream& input, TrainingReport& report, Consume consume) {
     std::string line;
     if (!std::getline(input, line) || line != file_header) {
         throw std::invalid_argument("unsupported training game export header");
     }
-    TrainingReport report;
-    std::vector<TrainingGame> games;
     while (std::getline(input, line)) {
         try {
-            games.push_back(read_game(line, report));
+            consume(read_game(line, report));
         } catch (const std::invalid_argument& error) {
             throw std::invalid_argument("training game " + std::to_string(report.games + 1) + ": " + error.what());
         }
     }
-    if (!input.eof() || input.bad() || games.empty()) {
+    if (!input.eof() || input.bad() || report.games == 0) {
         throw std::invalid_argument("training game export is empty or unreadable");
     }
+}
+} // namespace
+
+void validate_games(std::istream& input, std::ostream& output, std::size_t opening_plies) {
+    TrainingReport report;
+    read_games(input, report, [&](const TrainingGame& game) {
+        if (opening_plies != 0) {
+            if (opening_plies >= game.size()) {
+                throw std::runtime_error("no play after opening");
+            }
+            const auto& first = game[opening_plies];
+            output << first.key << '\t' << first.position.fen() << '\n';
+        }
+        report.position_keys.clear();
+    });
+    output << "games=" << report.games << "\nexamples=" << report.examples << '\n';
+}
+
+TrainingReport train_games(WdlModel& model, std::istream& input, const TrainingOptions& options) {
+    if (options.epochs == 0 || !std::isfinite(options.learning_rate) || options.learning_rate <= 0.0) {
+        throw std::invalid_argument("training requires a positive epoch count and finite learning rate");
+    }
+    TrainingReport report;
+    std::vector<TrainingGame> games;
+    read_games(input, report, [&](TrainingGame game) { games.push_back(std::move(game)); });
     GameSelection all;
     for (const auto& game : games) {
         all.push_back(&game);

@@ -46,10 +46,15 @@ def main():
             if url != ARCHIVE:
                 raise ValueError("wrong archive")
         jobs = min(len(os.sched_getaffinity(0)), 4 if args.role == "kaggle" else 2)
-        subprocess.run([sys.executable, Path(__file__).with_name("p10.py"), args.cli, args.state,
-                        "--start", str(args.start), "--rounds", str(args.rounds), "--sync",
-                        "--role", args.role, "--jobs", str(jobs), *(["--full"] if args.full else [])],
-                       env=env, check=True)
+        if min(args.start, args.rounds, jobs) <= 0:
+            parser.error("invalid start, rounds or CPU count")
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        try:
+            from p10 import cycle
+            for n in range(args.start, args.start + args.rounds):
+                cycle(args.cli, args.state, n, not args.full, args.role, jobs, True, 36000, git_env=env)
+        finally:
+            sys.path.pop(0)
 
 
 if __name__ == "__main__":
