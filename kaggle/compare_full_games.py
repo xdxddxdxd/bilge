@@ -6,15 +6,19 @@ import subprocess
 import time
 
 
-def compare(engines, baseline, candidate, isolate_cache=False, ordering_base=None):
+def compare(engines, baseline, candidate, isolate_cache=False, ordering_base=None, inference=False):
     if len(engines) not in (2, 3):
         raise ValueError("Supply two or three CLI builds")
     paired = len(engines) == 2
+    if inference and (not paired or ordering_base == "p3"):
+        raise ValueError("Use P4 and P5, or --ordering p0 with P0 and P5")
     if ordering_base and not paired:
         raise ValueError("--ordering requires a reference build and P4")
     if isolate_cache and paired:
         raise ValueError("--isolate-cache requires P2, P3 without cache, P3")
     repeats = 2 if paired or isolate_cache else 1
+    if inference and not ordering_base:
+        repeats = 4
     cases = [(1000000, baseline, baseline), (1000001, candidate, candidate),
              (202612050001, candidate, baseline), (1000003, baseline, baseline),
              (1000002, candidate, candidate), (202612050001, baseline, candidate)]
@@ -31,6 +35,8 @@ def compare(engines, baseline, candidate, isolate_cache=False, ordering_base=Non
         seconds = [0.0] * len(engines)
         if paired:
             order = [1, 0, 0, 1] if index % 2 else [0, 1, 1, 0]
+            if repeats == 4:
+                order += [1 - side for side in order]
         else:
             order = [(index + offset) % 3 for offset in range(3)]
             if isolate_cache:
@@ -66,8 +72,11 @@ def compare(engines, baseline, candidate, isolate_cache=False, ordering_base=Non
     report = {"games": rows, "seconds": totals, "runs_per_case": repeats}
     if ordering_base:
         nodes = [sum(row["nodes"][i] for row in rows) for i in range(2)]
-        report.update(builds=[ordering_base, "p4"], nodes=nodes, node_reduction=1 - nodes[1] / nodes[0])
-        report[f"p4_over_{ordering_base}"] = totals[0] / totals[1]
+        target = "p5" if inference else "p4"
+        report.update(builds=[ordering_base, target], nodes=nodes, node_reduction=1 - nodes[1] / nodes[0])
+        report[f"{target}_over_{ordering_base}"] = totals[0] / totals[1]
+    elif inference:
+        report.update(builds=["p4", "p5"], p5_over_p4=totals[0] / totals[1])
     elif paired:
         report.update(builds=["p2", "p3"], p3_over_p2=totals[0] / totals[1])
     elif isolate_cache:
@@ -82,11 +91,13 @@ def compare(engines, baseline, candidate, isolate_cache=False, ordering_base=Non
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ordering", choices=("p0", "p3"), help="reference build to compare against P4")
+    parser.add_argument("--inference", action="store_true", help="compare P4 and P5, or P0 and P5 with --ordering p0")
+    parser.add_argument("--ordering", choices=("p0", "p3"), help="reference build with different search node counts")
     parser.add_argument("--isolate-cache", action="store_true",
                         help="compare P2, P3 without cache and P3 with cache")
     parser.add_argument("engines", type=Path, nargs="+")
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     args = parser.parse_args()
-    compare([path.resolve() for path in args.engines], args.baseline, args.candidate, args.isolate_cache, args.ordering)
+    compare([path.resolve() for path in args.engines], args.baseline, args.candidate,
+            args.isolate_cache, args.ordering, args.inference)

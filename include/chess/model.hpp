@@ -22,6 +22,7 @@ struct Wdl {
 
 class WdlModel {
 public:
+    class Inference;
     [[nodiscard]] static WdlModel initialize(std::uint64_t seed);
     [[nodiscard]] static WdlModel load(std::istream& input);
     void save(std::ostream& output) const;
@@ -60,10 +61,25 @@ private:
     explicit WdlModel(std::uint64_t seed);
     [[nodiscard]] static Input encode(const Position& position);
     [[nodiscard]] ForwardPass forward(const Input& input) const;
+    static void finish(ForwardPass& pass, const double* output_weights);
 
     std::uint64_t seed_;
     std::uint64_t training_steps_ = 0;
     std::vector<double> parameters_;
+};
+
+// Immutable weight snapshot, mutable prefix sums. Use one per search worker.
+class WdlModel::Inference {
+public:
+    explicit Inference(const WdlModel& model);
+    [[nodiscard]] Wdl predict(const Position& position);
+    [[nodiscard]] int operator()(const Position& position);
+
+private:
+    std::vector<Hidden> weights_;
+    std::array<double, parameter_count - output_start> output_;
+    std::array<std::uint64_t, 12> previous_{};
+    std::array<Hidden, 13> prefix_;
 };
 
 } // namespace chess

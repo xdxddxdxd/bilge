@@ -1,0 +1,209 @@
+{
+  "p4_comparison": {
+    "games": [
+      {
+        "seed": 1000000,
+        "white": "baseline.bwdl",
+        "black": "baseline.bwdl",
+        "plies": 90,
+        "nodes": 74939,
+        "termination": "checkmate",
+        "result": "0-1",
+        "seconds": [
+          0.2982054322500147,
+          0.16681583224999486
+        ]
+      },
+      {
+        "seed": 1000001,
+        "white": "candidate.bwdl",
+        "black": "candidate.bwdl",
+        "plies": 181,
+        "nodes": 121489,
+        "termination": "claimed_threefold",
+        "result": "1/2-1/2",
+        "seconds": [
+          0.3831824607500067,
+          0.21105450299998552
+        ]
+      },
+      {
+        "seed": 202612050001,
+        "white": "candidate.bwdl",
+        "black": "baseline.bwdl",
+        "plies": 137,
+        "nodes": 118261,
+        "termination": "checkmate",
+        "result": "1-0",
+        "seconds": [
+          0.3935836807500124,
+          0.2270381440000051
+        ]
+      },
+      {
+        "seed": 1000003,
+        "white": "baseline.bwdl",
+        "black": "baseline.bwdl",
+        "plies": 58,
+        "nodes": 71627,
+        "termination": "checkmate",
+        "result": "0-1",
+        "seconds": [
+          0.2607064629999769,
+          0.13323929249999367
+        ]
+      },
+      {
+        "seed": 1000002,
+        "white": "candidate.bwdl",
+        "black": "candidate.bwdl",
+        "plies": 309,
+        "nodes": 178140,
+        "termination": "dead_position",
+        "result": "1/2-1/2",
+        "seconds": [
+          0.6861967542500054,
+          0.4802152437499956
+        ]
+      },
+      {
+        "seed": 202612050001,
+        "white": "baseline.bwdl",
+        "black": "candidate.bwdl",
+        "plies": 62,
+        "nodes": 81549,
+        "termination": "checkmate",
+        "result": "0-1",
+        "seconds": [
+          0.2948075822500158,
+          0.16181723574999296
+        ]
+      }
+    ],
+    "seconds": [
+      2.316682373250032,
+      1.3801802512499677
+    ],
+    "runs_per_case": 4,
+    "builds": [
+      "p4",
+      "p5"
+    ],
+    "p5_over_p4": 1.6785360978407828
+  },
+  "p0_comparison": {
+    "games": [
+      {
+        "seed": 1000000,
+        "white": "baseline.bwdl",
+        "black": "baseline.bwdl",
+        "plies": 90,
+        "nodes": [
+          159469,
+          74939
+        ],
+        "termination": "checkmate",
+        "result": "0-1",
+        "seconds": [
+          4.911117466500002,
+          0.17065756249996866
+        ]
+      },
+      {
+        "seed": 1000001,
+        "white": "candidate.bwdl",
+        "black": "candidate.bwdl",
+        "plies": 181,
+        "nodes": [
+          372991,
+          121489
+        ],
+        "termination": "claimed_threefold",
+        "result": "1/2-1/2",
+        "seconds": [
+          9.19803876049997,
+          0.22097050449997369
+        ]
+      },
+      {
+        "seed": 202612050001,
+        "white": "candidate.bwdl",
+        "black": "baseline.bwdl",
+        "plies": 137,
+        "nodes": [
+          316999,
+          118261
+        ],
+        "termination": "checkmate",
+        "result": "1-0",
+        "seconds": [
+          7.558301746000012,
+          0.22138004999996497
+        ]
+      },
+      {
+        "seed": 1000003,
+        "white": "baseline.bwdl",
+        "black": "baseline.bwdl",
+        "plies": 58,
+        "nodes": [
+          210920,
+          71627
+        ],
+        "termination": "checkmate",
+        "result": "0-1",
+        "seconds": [
+          5.707675226499987,
+          0.1358512639999958
+        ]
+      },
+      {
+        "seed": 1000002,
+        "white": "candidate.bwdl",
+        "black": "candidate.bwdl",
+        "plies": 309,
+        "nodes": [
+          452577,
+          178140
+        ],
+        "termination": "dead_position",
+        "result": "1/2-1/2",
+        "seconds": [
+          12.946915384000022,
+          0.4680701375000069
+        ]
+      },
+      {
+        "seed": 202612050001,
+        "white": "baseline.bwdl",
+        "black": "candidate.bwdl",
+        "plies": 62,
+        "nodes": [
+          197813,
+          81549
+        ],
+        "termination": "checkmate",
+        "result": "0-1",
+        "seconds": [
+          4.852741616000003,
+          0.16885007149997477
+        ]
+      }
+    ],
+    "seconds": [
+      45.174790199499995,
+      1.3857795899998848
+    ],
+    "runs_per_case": 2,
+    "builds": [
+      "p0",
+      "p5"
+    ],
+    "nodes": [
+      1710769,
+      646005
+    ],
+    "node_reduction": 0.6223891127323443,
+    "p5_over_p0": 32.598827782925966
+  }
+}

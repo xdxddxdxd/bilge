@@ -39,6 +39,29 @@ std::uint64_t read_word(std::istream& input) {
     return value;
 }
 
+std::size_t plane_of(Piece piece) {
+    return 6 * static_cast<std::size_t>(piece.color) + static_cast<std::size_t>(piece.type) - 1;
+}
+
+template<class Add>
+void state_features(const Position& position, Add add) {
+    constexpr std::size_t state = 64 * 12;
+    if (position.turn() == Color::white) add(state);
+    if (position.has_castling_right(Color::white, true)) add(state + 1);
+    if (position.has_castling_right(Color::white, false)) add(state + 2);
+    if (position.has_castling_right(Color::black, true)) add(state + 3);
+    if (position.has_castling_right(Color::black, false)) add(state + 4);
+    if (position.en_passant() != no_square) add(state + 5 + position.en_passant());
+}
+
+double clock_feature(const Position& position) {
+    return static_cast<double>(std::min(position.halfmove_clock(), std::uint64_t{150})) / 150.0;
+}
+
+int score_of(Wdl wdl) {
+    return static_cast<int>(std::lround(1000.0 * (wdl.win - wdl.loss)));
+}
+
 } // namespace
 
 WdlModel::WdlModel(std::uint64_t seed) : seed_(seed), parameters_(parameter_count) {}
@@ -66,22 +89,12 @@ WdlModel::Input WdlModel::encode(const Position& position) {
     for (Square square = 0; square < no_square; ++square) {
         const auto piece = position.piece_at(square);
         if (piece.type != PieceType::none) {
-            const auto plane = 6 * static_cast<std::size_t>(piece.color) +
-                static_cast<std::size_t>(piece.type) - 1;
-            input[plane * 64 + square] = 1.0;
+            input[plane_of(piece) * 64 + square] = 1.0;
         }
     }
 
-    constexpr std::size_t state = 64 * 12;
-    input[state] = position.turn() == Color::white ? 1.0 : 0.0;
-    input[state + 1] = position.has_castling_right(Color::white, true) ? 1.0 : 0.0;
-    input[state + 2] = position.has_castling_right(Color::white, false) ? 1.0 : 0.0;
-    input[state + 3] = position.has_castling_right(Color::black, true) ? 1.0 : 0.0;
-    input[state + 4] = position.has_castling_right(Color::black, false) ? 1.0 : 0.0;
-    if (position.en_passant() != no_square) {
-        input[state + 5 + position.en_passant()] = 1.0;
-    }
-    input.back() = static_cast<double>(std::min(position.halfmove_clock(), std::uint64_t{150})) / 150.0;
+    state_features(position, [&](std::size_t i) { input[i] = 1.0; });
+    input.back() = clock_feature(position);
     return input;
 }
 
@@ -108,10 +121,15 @@ WdlModel::ForwardPass WdlModel::forward(const Input& input) const {
         }
         pass.hidden[neuron] = std::tanh(sum);
     }
+    finish(pass, parameters_.data() + output_start);
+    return pass;
+}
+
+void WdlModel::finish(ForwardPass& pass, const double* output_weights) {
     for (std::size_t outcome = 0; outcome < output_size; ++outcome) {
-        const auto offset = output_start + outcome * (hidden_size + 1);
+        const auto offset = outcome * (hidden_size + 1);
         pass.logits[outcome] = std::inner_product(pass.hidden.begin(), pass.hidden.end(),
-            parameters_.data() + offset, parameters_[offset + hidden_size]);
+            output_weights + offset, output_weights[offset + hidden_size]);
         if (!std::isfinite(pass.logits[outcome])) {
             throw std::runtime_error("non-finite model logit");
         }
@@ -125,7 +143,6 @@ WdlModel::ForwardPass WdlModel::forward(const Input& input) const {
     for (auto& probability : pass.probabilities) {
         probability /= pass.exp_sum;
     }
-    return pass;
 }
 
 Wdl WdlModel::predict(const Position& position) const {
@@ -134,8 +151,60 @@ Wdl WdlModel::predict(const Position& position) const {
 }
 
 int WdlModel::search_score(const Position& position) const {
-    const auto wdl = predict(position);
-    return static_cast<int>(std::lround(1000.0 * (wdl.win - wdl.loss)));
+    return score_of(predict(position));
+}
+
+WdlModel::Inference::Inference(const WdlModel& model) : weights_(input_size) {
+    // Place all 16 weights for an active feature next to each other.
+    for (std::size_t n = 0; n < hidden_size; ++n) {
+        const auto offset = n * (input_size + 1);
+        for (std::size_t i = 0; i < input_size; ++i) {
+            weights_[i][n] = model.parameters_[offset + i];
+        }
+        prefix_[0][n] = model.parameters_[offset + input_size];
+    }
+    std::fill(prefix_.begin() + 1, prefix_.end(), prefix_[0]);
+    std::copy_n(model.parameters_.data() + output_start, output_.size(), output_.begin());
+}
+
+Wdl WdlModel::Inference::predict(const Position& position) {
+    std::array<std::uint64_t, 12> planes{};
+    for (Square square = 0; square < no_square; ++square) {
+        const auto piece = position.piece_at(square);
+        if (piece.type != PieceType::none) {
+            planes[plane_of(piece)] |= std::uint64_t{1} << square;
+        }
+    }
+    // Reuse only the unchanged prefix. Replaying the suffix in feature order
+    // avoids floating-point drift, even when search jumps between branches.
+    std::size_t plane = 0;
+    while (plane < planes.size() && planes[plane] == previous_[plane]) ++plane;
+    auto sums = prefix_[plane];
+    const auto add = [&](std::size_t i) {
+        for (std::size_t n = 0; n < hidden_size; ++n) sums[n] += weights_[i][n];
+    };
+    for (; plane < planes.size(); ++plane) {
+        for (auto bits = planes[plane]; bits; bits &= bits - 1) {
+            add(plane * 64 + static_cast<std::size_t>(std::countr_zero(bits)));
+        }
+        prefix_[plane + 1] = sums;
+    }
+    previous_ = planes;
+    state_features(position, add);
+    const auto clock = clock_feature(position);
+    ForwardPass pass{};
+    for (std::size_t n = 0; n < hidden_size; ++n) {
+        auto sum = sums[n];
+        if (clock != 0.0) sum += clock * weights_.back()[n];
+        if (!std::isfinite(sum)) throw std::runtime_error("non-finite model activation");
+        pass.hidden[n] = std::tanh(sum);
+    }
+    finish(pass, output_.data());
+    return {pass.probabilities[0], pass.probabilities[1], pass.probabilities[2]};
+}
+
+int WdlModel::Inference::operator()(const Position& position) {
+    return score_of(predict(position));
 }
 
 double WdlModel::ForwardPass::cross_entropy(std::size_t target) const {

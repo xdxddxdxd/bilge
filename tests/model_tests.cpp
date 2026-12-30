@@ -168,6 +168,40 @@ void numerical_update() {
     require(checkpoint(model) == saved, "rejected update must preserve the model");
 }
 
+void incremental_inference() {
+    auto model = WdlModel::initialize(17);
+    WdlModel::Inference fast(model);
+    std::size_t checked = 0;
+    const auto verify = [&](const Position& p) {
+        require(fast.predict(p) == model.predict(p), "incremental WDL mismatch");
+        require(fast(p) == model.search_score(p), "incremental score mismatch");
+        ++checked;
+    };
+    for (const auto fen : {initial_fen, std::string_view("r3k2r/8/8/3pP3/8/8/8/R3K2R w KQkq d6 0 8"),
+             std::string_view("r3k2r/8/8/3pP3/8/8/8/R3K2R b - - 149 82"),
+             std::string_view("7k/P7/8/8/8/8/1p6/7K w - - 0 1")}) {
+        auto p = Position::from_fen(fen);
+        verify(p);
+        for (auto move : p.legal_moves()) {
+            const auto undo = p.make_generated_move(move);
+            verify(p);
+            for (auto reply : p.legal_moves()) {
+                const auto second = p.make_generated_move(reply);
+                verify(p);
+                p.unmake_move(second);
+            }
+            p.unmake_move(undo);
+            verify(p);
+        }
+    }
+    const auto p = Position::from_fen();
+    const auto original = fast.predict(p);
+    model.train_sample(p, Outcome::win, 0.01);
+    require(fast.predict(p) == original && WdlModel::Inference(model).predict(p) == model.predict(p),
+        "inference must use its own frozen weights");
+    std::cout << "Incremental WDL comparisons=" << checked << '\n';
+}
+
 void model_search() {
     const auto model = WdlModel::initialize(1);
     std::size_t evaluations = 0;
@@ -199,6 +233,7 @@ int main(int argc, char** argv) {
         invalid_checkpoints();
         input_features();
         numerical_update();
+        incremental_inference();
         model_search();
         std::cout << "Model initialization, WDL, gradients, checkpoint and search passed\n";
         return 0;

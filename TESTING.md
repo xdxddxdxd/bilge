@@ -403,3 +403,19 @@ Her satır ayrı bir oturumda aynı altı tam maçın iki tekrarı üzerinden ö
 python kaggle/compare_full_games.py --ordering p3 p3/chess_cli p4/chess_cli baseline.bwdl candidate.bwdl
 python kaggle/compare_full_games.py --ordering p0 p0/chess_cli p4/chess_cli baseline.bwdl candidate.bwdl
 ```
+
+## P5 artımlı model değerlendirmesi
+
+Arama ve self-play komutları modelin sabit bir kopyasını kullanır. Her etkin girişin 16 ağırlığı bellekte yan yana tutulur. Her değerlendirmede 64 kare taranır. Önceki konumla aynı kalan ilk taş gruplarının ara toplamları korunur. İlk farklı gruptan itibaren toplama sırası değiştirilmeden hesap yenilenir. Hamle sırası, rok hakları, geçerken alma ve yarım hamle sayacı ayrıca işlenir. Her iş parçacığı kendi değerlendirme nesnesini kullanmalıdır. Eğitim, checkpoint biçimi ve referans tahmin yolu korunur.
+
+| Kaggle CPU oturumu | Maç başına tekrar | Referans | P5 | Hız oranı |
+| --- | ---: | ---: | ---: | ---: |
+| [P4 karşılaştırması](https://www.kaggle.com/code/thisdoukan/bilge-p5-full-games/versions/1) | 4 | 2,317 sn | 1,380 sn | 1,68× |
+| [P0 karşılaştırması](https://www.kaggle.com/code/thisdoukan/bilge-p5-full-games/versions/2) | 2 | 45,175 sn | 1,386 sn | 32,60× |
+
+[Maç bazında ölçümler](docs/p5-full-games.json) iki ayrı oturumdan gelir. Her satırdaki süre, altı tam maçın ortalama toplamıdır. Her iki sürüm de aynı oturumda dönüşümlü çalıştırıldı. P4 ve P5 aynı 837 yarım hamleyi ve 646.005 arama düğümünü üretti. P0 karşılaştırmasında P4 hamle sıralaması nedeniyle düğüm sayısı farklıdır. Diğer tüm maç alanları eşleşti. Her oturumda 8 CTest ve 18 Python testi geçti. Model testinde 1.782 karşılaştırmada referans WDL olasılıkları ve puanlar birebir eşleşti. Sonuçlar üç yarım hamle derinliği ve materyal moduyla sınırlıdır. Eğitim, veri aktarımı ve oyun gücü bu ölçüme dahil değildir.
+
+```sh
+python kaggle/compare_full_games.py --inference p4/chess_cli p5/chess_cli baseline.bwdl candidate.bwdl
+python kaggle/compare_full_games.py --inference --ordering p0 p0/chess_cli p5/chess_cli baseline.bwdl candidate.bwdl
+```

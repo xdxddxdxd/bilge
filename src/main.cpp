@@ -309,11 +309,9 @@ int show_search(Position position, const Options& options) {
         }
     }
 
-    std::optional<WdlModel> model;
     Evaluator evaluate;
     if (options.model) {
-        model = read_model(*options.model);
-        evaluate = [&model](const Position& leaf) { return model->search_score(leaf); };
+        evaluate = WdlModel::Inference(read_model(*options.model));
     }
     const auto result = search(game, evaluate, options.dead_budget, {}, options.witness_retry_budget);
     std::cout << "depth=" << search_depth << '\n';
@@ -357,11 +355,11 @@ int show_self_play(Position position, const Options& options) {
     if (!options.model || options.max_plies == 0 || options.exploration_percent > 100) {
         throw std::invalid_argument("self-play requires a model, a positive ply limit, and 0 to 100 percent exploration");
     }
-    const auto white = read_model(*options.model);
-    const auto black_checkpoint = options.black_model ? std::optional{read_model(*options.black_model)} : std::nullopt;
-    const auto& black = black_checkpoint ? *black_checkpoint : white;
-    const Evaluator evaluate_white = [&white](const Position& leaf) { return white.search_score(leaf); };
-    const Evaluator evaluate_black = [&black](const Position& leaf) { return black.search_score(leaf); };
+    const Evaluator evaluate_white = WdlModel::Inference(read_model(*options.model));
+    Evaluator evaluate_black;
+    if (options.black_model) {
+        evaluate_black = WdlModel::Inference(read_model(*options.black_model));
+    }
     std::stop_source timelimit;
     std::jthread timer;
     if (options.seconds != 0) {
@@ -386,7 +384,8 @@ int show_self_play(Position position, const Options& options) {
         };
     }
     const auto epsilon = static_cast<double>(options.exploration_percent) / 100.0;
-    const auto result = play_self_game(std::move(position), evaluate_white, evaluate_black,
+    const auto result = play_self_game(std::move(position), evaluate_white,
+        evaluate_black ? evaluate_black : evaluate_white,
         {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget,
             options.profile_timing},
         timelimit.get_token(), options.moves, progress);
