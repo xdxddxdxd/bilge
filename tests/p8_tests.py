@@ -18,6 +18,18 @@ def pairs(a, b):
 
 
 class Comparison(unittest.TestCase):
+    def test_p9_parent_in_both_colors(self):
+        for arm in (4, 5):
+            for a, b, expected in [("1-0", "0-1", f"d{arm}"), ("0-1", "1-0", "p0"),
+                                   ("1-0", "1-0", "inconclusive")]:
+                games = pairs(a, b)
+                for index, game in enumerate(games):
+                    game["white_arm"] = (arm, 0)[index % 2]
+                result = summarize(games, (arm, 0), comparisons=2)
+                self.assertEqual(result["perspective"], f"d{arm}")
+                self.assertEqual(result["decision"], expected)
+                self.assertEqual(result["pairs"], 200)
+
     def test_color_swap(self):
         for a, b, expected in [("1-0", "0-1", "d4"), ("0-1", "1-0", "d5"),
                                ("1-0", "1-0", "inconclusive"), ("1/2-1/2", "1/2-1/2", "inconclusive")]:

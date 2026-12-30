@@ -488,3 +488,16 @@ python kaggle/p8_train.py build/chess_cli candidate.bwdl p8-d4 4 "$(git rev-pars
 python kaggle/p8_train.py build/chess_cli candidate.bwdl p8-d5 5 "$(git rev-parse HEAD)"
 python kaggle/p8_evaluate.py build/chess_cli p8-d4 p8-d5 p8-match "$(git rev-parse HEAD)"
 ```
+
+## P9 iç lig ve Colab doğrulaması
+
+[Ölçüm kayıtları](docs/p9-results.json) iki ayrı Kaggle koşusunu ve Colab kontrolünü içerir. P8'de kullanılan aynı 200 açılıştan başlayarak P0 adayını D4 ve D5 ile ayrı ayrı karşılaştırdık. Renkler her açılışta değiştirildi. Keşif kapalı, derinlik 5, kural modu material, oyun başına süre sınırsızdı. İki yeni karşılaştırma için Bonferroni düzeltmeli iki taraflı Hoeffding alt sınırları bağımsız açılış varsayımıyla D4 için %88,03 ve D5 için %86,03 oldu. Bu sonuçlar farklı açılış dağılımlarında veya dış rakipler karşısında Elo ölçümü değildir.
+
+[Ham kayıt denetimi](https://www.kaggle.com/code/thisdoukan/bilge-p9-audit/versions/1) 800 oyunun açılışlarını, renkleri, derinliği, sonuçları ve model kimliklerini kontrol etti. Her iki Kaggle eğitim çıktısı ve P8 turnuva klasörü gereklidir. Her karşılaşma için ayrı çıktı dizini verilir.
+
+```sh
+python kaggle/p9_league.py build/chess_cli phase5-75210a02-841/candidate.bwdl p8-d4 p8-match p9-d4 "$(git rev-parse HEAD)"
+python kaggle/p9_league.py build/chess_cli phase5-75210a02-841/candidate.bwdl p8-d5 p8-match p9-d5 "$(git rev-parse HEAD)"
+```
+
+[Colab CPU not defteri](colab/p9_cpu.ipynb) P7 motorunda 12 CTest kontrolünü, ardından 2 işçiyle 1.000 eğitimsiz başlangıç modeli maçını çalıştırır. P7 ile P9 arasında arama ve self-play değişmedi. 475 saniyede 336.934 yarım hamle ve 179.085.912 arama düğümü kaydedildi. Maçlar tohum sırasına göre sıralanıp ek tohum alanı çıkarıldığında standartlaştırılmış JSON satırlarının SHA-256 özeti Kaggle P6 çıktısıyla aynıydı. Colab bir gzip akışına yazdı, P6 parça arşivlemesi kullandı. Bunlar birebir donanım hız testi değildir.

@@ -26,3 +26,9 @@ P0 adayından iki ayrı eğitim başlatıldı. [D4](https://www.kaggle.com/code/
 | D5 | 191.446 | 865.314 | 31 dk 42 sn | `41b19ddc76de06d6d6932627e321731633d538c94f88b57c4a6d35f6d035fc02` |
 
 [Turnuvada](https://www.kaggle.com/code/thisdoukan/bilge-p8-match/versions/1) her model 5 yarım hamle aradı. D4 307 galibiyet, 10 beraberlik ve 83 yenilgiyle %78 puan aldı. D4 bu deneyin kazananıdır. P0 adayına karşı doğrudan güç testi yapılmadı. Şampiyon değiştirilmedi. İki grup veri miktarı, üretim derinliği ve işlem süresi bakımından farklı olduğundan sonuç bu iki eğitim düzeniyle sınırlıdır.
+
+## P9 iç lig sonucu
+
+Aynı 200 açılışın iki renkli eşleşmelerinde [D4–P0](https://www.kaggle.com/code/thisdoukan/bilge-p9-d4/versions/1) 394 galibiyet, 0 beraberlik ve 6 yenilgiyle %98,5 puan verdi. [D5–P0](https://www.kaggle.com/code/thisdoukan/bilge-p9-d5/versions/1) 383 galibiyet, 6 beraberlik ve 11 yenilgiyle %96,5 verdi. P8'de D4, D5'e karşı %78 puan almıştı. Üç eşleşmede de iki taraf 5 yarım hamle derinliğinde oynadı.
+
+İç lig birincisi ve sonraki nesil için önerilen başlangıç modeli [D4, sürüm 1](https://www.kaggle.com/code/thisdoukan/bilge-p8-d4/versions/1) çıktısındaki `p8-d4/candidate.bwdl` dosyasıdır. SHA-256 özeti `ae8ca5ab42f33f8bd9fda0dee7a542df7216be8a36aad1850188a180f06165f2`. P0 ve D5 korunur. Bu kayıt komut satırındaki model seçimini veya P0 eğitim akışının başlangıç modelini değiştirmez.
