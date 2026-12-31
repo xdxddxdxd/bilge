@@ -34,7 +34,7 @@ def bounds(score, n):
 
 
 def rating(score, anchor):
-    if not 0 < score < 1:
+    if anchor is None or not 0 < score < 1:
         return None
     return round(anchor + 400*math.log10(score/(1-score)), 1)
 

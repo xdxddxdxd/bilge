@@ -57,7 +57,12 @@ def play(args, index, prefix, color):
     started = time.monotonic()
     with chess.engine.SimpleEngine.popen_uci(str(args.stockfish), timeout=30) as sf:
         name = sf.id["name"]
-        sf.configure({"Threads": 1, "Hash": 16, "UCI_LimitStrength": True, "UCI_Elo": args.elo})
+        options = {"Threads": 1, "Hash": 16, "UCI_LimitStrength": args.elo is not None}
+        if args.elo is None:
+            options["Skill Level"] = 20
+        else:
+            options["UCI_Elo"] = args.elo
+        sf.configure(options)
         while not (outcome := board.outcome(claim_draw=True)):
             if board.turn == color:
                 move = bilge_move(args.cli, args.model, board, args.depth)
@@ -98,5 +103,7 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=14000001)
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--depth", type=int, choices=(3,4,5), default=5)
-    parser.add_argument("--elo", type=int, default=1320)
+    strength = parser.add_mutually_exclusive_group()
+    strength.add_argument("--elo", type=int, default=1320)
+    strength.add_argument("--no-elo-limit", dest="elo", action="store_const", const=None)
     run(parser.parse_args())

@@ -12,6 +12,8 @@ from p14_benchmark import openings
 
 class Ratings(unittest.TestCase):
     def test_scale(self):
+        self.assertIsNone(rating(.5,None))
+        self.assertEqual(summarize([[1,0]],None)["nominal_interval"],[None,None])
         self.assertEqual(rating(.5,1320),1320)
         self.assertEqual(rating(1/11,1320),920)
         self.assertEqual(rating(10/11,1320),1720)

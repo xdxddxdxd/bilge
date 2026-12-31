@@ -23,9 +23,9 @@ def paired_test(deltas):
     return sum(count for diff, count in ways.items() if abs(diff) >= abs(sum(deltas))) / 2**len(deltas)
 
 
-def analyze(root, model):
+def analyze(root, model, *, verified=None):
     folders = [root / name for name in ("colab", "kaggle")]
-    report = audit(folders, model)
+    report = audit(folders, model) if verified is None else verified
     deltas = []
     summary = {}
     for white in (True, False):
