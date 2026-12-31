@@ -256,33 +256,45 @@ def dataset(state, cfg, out):
 
 def fit(cli, state, cfg):
     n = cfg["round"]
-    d = folder(state, n)
-    parent = active(state, n)
+    require(active(state, n).stem == cfg["parent"], "parent changed")
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         unique, count, plies = dataset(state, cfg, out)
-        metrics = train(cli, parent, out, count, plies)
-        candidate = metrics["model_sha256"]
-        require(candidate != parent.stem, "unchanged model")
-        publish_bytes(model(state, candidate), (out / "candidate.bwdl").read_bytes())
-        positions = gzip.compress(gzip.decompress((out / "positions.gz").read_bytes()), mtime=0)
-        publish_bytes(d / "positions.gz", positions)
-        metrics["keys_sha256"] = sha(d / "positions.gz")
-        options = EvaluationOptions(pairs=2*cfg["pairs"], opening_seed=cfg["seed"]+50000, opening_plies=8)
-        openings = choose_openings(cli, parent, options, set(), set())
-        keys = {o["position_key"] for o in openings}
-        for path in [state / "initial-positions.gz"] + [folder(state, j) / "positions.gz" for j in range(1,n+1)]:
-            with gzip.open(path, "rt") as stream:
-                for line in stream:
-                    keys.discard(line.strip())
-        openings = [o for o in openings if o["position_key"] in keys][:cfg["pairs"]]
-        require(len(openings) == cfg["pairs"], "too few unseen positions")
-        info = dict(candidate=candidate, parent=parent.stem, unique=unique,
-                    replay=count-unique, data_sha256=sha(out / "games.tsv"), metrics=metrics, openings=openings)
-        if cfg["recipe"] >= 3:
-            info["selection"] = read(out / "selection.json")
-        save(d / "training.json", info)
-        print("trained", candidate, unique, count, flush=True)
+        fit_prepared(cli, state, cfg, out, unique, count, plies, sha(out / "games.tsv"))
+
+
+def fit_prepared(cli, state, cfg, out, unique, count, plies, dataset_hash):
+    """Train a staged, locally audited dataset. Final approval still requires the full archive."""
+    n = cfg["round"]
+    d = folder(state, n)
+    parent = model(state, cfg["parent"])
+    verify_plan(cfg, n, cfg["parent"])
+    require(sha(parent) == cfg["parent"] and sha(out / "games.tsv") == dataset_hash,
+            "staged model or dataset mismatch")
+    require(count-unique == cfg["games"]//10 and cfg["games"]*.9 <= unique <= cfg["games"],
+            "unexpected game counts")
+    metrics = train(cli, parent, out, count, plies)
+    candidate = metrics["model_sha256"]
+    require(candidate != parent.stem, "unchanged model")
+    publish_bytes(model(state, candidate), (out / "candidate.bwdl").read_bytes())
+    positions = gzip.compress(gzip.decompress((out / "positions.gz").read_bytes()), mtime=0)
+    publish_bytes(d / "positions.gz", positions)
+    metrics["keys_sha256"] = sha(d / "positions.gz")
+    options = EvaluationOptions(pairs=2*cfg["pairs"], opening_seed=cfg["seed"]+50000, opening_plies=8)
+    openings = choose_openings(cli, parent, options, set(), set())
+    keys = {o["position_key"] for o in openings}
+    for path in [state / "initial-positions.gz"] + [folder(state, j) / "positions.gz" for j in range(1,n+1)]:
+        with gzip.open(path, "rt") as stream:
+            for line in stream:
+                keys.discard(line.strip())
+    openings = [o for o in openings if o["position_key"] in keys][:cfg["pairs"]]
+    require(len(openings) == cfg["pairs"], "too few unseen positions")
+    info = dict(candidate=candidate, parent=parent.stem, unique=unique,
+                replay=count-unique, data_sha256=sha(out / "games.tsv"), metrics=metrics, openings=openings)
+    if cfg["recipe"] >= 3:
+        info["selection"] = read(out / "selection.json")
+    save(d / "training.json", info)
+    print("trained", candidate, unique, count, flush=True)
 
 
 def pair_path(d, i):

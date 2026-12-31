@@ -1,10 +1,13 @@
 """Paired color audit of the frozen P14 benchmark, independent of training."""
 from collections import Counter
+import argparse
 import json
 from pathlib import Path
-import sys
 import statistics
+import subprocess
 
+import chess
+from p14_benchmark import openings, digest
 from p14_report import audit
 
 
@@ -44,5 +47,42 @@ def analyze(root, model):
                 white_minus_black=sum(deltas)/(2*len(deltas)))
 
 
+def mirror_probe(root, cli, model):
+    """Change color, turn and rank together. No history is passed to either side."""
+    def probe(board):
+        def fields(command):
+            output = subprocess.check_output([cli, *command, "--fen", board.fen()], text=True)
+            return dict(line.split("=",1) for line in output.splitlines())
+        prediction = fields(["model", "predict", model])
+        search = fields(["search", "--model", model, "--depth", "5", "--dead-check", "material"])
+        return (float(prediction["win"])-float(prediction["loss"]), int(search["score"]),
+                chess.Move.from_uci(search["bestmove"]))
+
+    rows = []
+    for name in ("colab", "kaggle"):
+        settings = json.loads((root/name/"settings.json").read_bytes())
+        for moves in openings(settings["pairs"], settings["seed"]):
+            board = chess.Board()
+            for m in moves:
+                board.push_uci(m)
+            a,x,m = probe(board)
+            b,y,k = probe(board.mirror())
+            same = k == chess.Move(m.from_square ^ 56, m.to_square ^ 56, m.promotion)
+            rows.append((a,b,x,y,same))
+    return dict(positions=len(rows), mirrored_move_matches=sum(r[4] for r in rows),
+                prediction_mae=statistics.mean(abs(r[0]-r[1]) for r in rows),
+                search_mae=statistics.mean(abs(r[2]-r[3]) for r in rows),
+                white_score=statistics.mean(r[2] for r in rows),
+                black_score=statistics.mean(r[3] for r in rows))
+
+
 if __name__ == "__main__":
-    print(json.dumps(analyze(Path(sys.argv[1]),sys.argv[2]), indent=2))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", type=Path)
+    parser.add_argument("model", type=Path)
+    parser.add_argument("--cli", type=Path)
+    args = parser.parse_args()
+    result = analyze(args.root, digest(args.model))
+    if args.cli:
+        result["mirror"] = mirror_probe(args.root, args.cli, args.model)
+    print(json.dumps(result, indent=2))
