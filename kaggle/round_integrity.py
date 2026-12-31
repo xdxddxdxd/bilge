@@ -29,7 +29,7 @@ def evidence(state, d, cfg, info, size):
     """Bind each input by path and content, independent of checkout line endings."""
     files = [state / name for name in ("initial.json", "initial-positions.gz", "replay.gz")]
     files += [d / name for name in ("plan.json", "training.json", "positions.gz")]
-    if cfg["recipe"] == 2:
+    if cfg["recipe"] >= 2:
         workers = sorted((d / "workers").glob("*.json"))
         roles = {p.stem for p in workers}
         require("all" in roles or {"kaggle", "colab"} <= roles, "missing worker identity")
@@ -57,6 +57,13 @@ def evidence(state, d, cfg, info, size):
 
 
 def check_training(state, d, cfg, info):
+    if cfg["recipe"] == 3:
+        selection = info["selection"]
+        require(selection["seed"] == cfg["seed"]+25000 and
+                selection["scanned"] >= selection["eligible"] >= info["replay"] and
+                len(set(selection["game_ids"])) == len(selection["game_ids"]) == info["replay"]
+                and all(sum(selection[k].values()) == info["replay"]
+                        for k in ("generations", "results", "lengths")), "invalid replay report")
     metrics = info["metrics"]
     parent, candidate = cfg["parent"], info["candidate"]
     require(parent == info["parent"] and candidate != parent and candidate == metrics["model_sha256"],

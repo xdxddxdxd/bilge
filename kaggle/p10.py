@@ -1,4 +1,4 @@
-"""Bilge P12. Verify archived rounds and replay each match before promotion."""
+"""Bilge P13. Balance replay across generations and verify each promotion."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gzip
@@ -13,6 +13,7 @@ import zlib
 from uuid import NAMESPACE_URL, uuid5
 
 from p12_sync import IdleTimer, Superseded, exchange, progress
+from replay_pool import select_replay, trajectory_id
 from round_integrity import (check_match, check_training, evidence, fingerprint, held_out,
                              replay_export, replay_matches)
 from archive import INITIAL_FEN, publish_bytes, require, validate_game
@@ -112,9 +113,9 @@ def configuration(n, pilot, parent, engine, recipe):
 
 
 def verify_plan(cfg, n, parent):
-    require(type(cfg["pilot"]) is bool and cfg["recipe"] in (1, 2)
+    require(type(cfg["pilot"]) is bool and cfg["recipe"] in (1, 2, 3)
             and re.fullmatch("[a-f0-9]{40}", cfg["engine"])
-            and (cfg["recipe"] == 2 or cfg["engine"] == LEGACY_ENGINE)
+            and (cfg["recipe"] >= 2 or cfg["engine"] == LEGACY_ENGINE)
             and cfg == configuration(n, cfg["pilot"], parent, cfg["engine"], cfg["recipe"]),
             "invalid plan")
 
@@ -132,7 +133,7 @@ def plan(state, n, pilot):
         verify_plan(cfg, n, parent.stem)
         require(cfg["pilot"] == pilot, "wrong round type")
         return cfg
-    cfg = configuration(n, pilot, parent.stem, source_commit(), 2)
+    cfg = configuration(n, pilot, parent.stem, source_commit(), 3)
     save(d / "plan.json", cfg)
     return cfg
 
@@ -205,7 +206,7 @@ def replay(state, n):
         yield game
 
 
-def dataset(state, cfg, out):
+def legacy_dataset(state, cfg, out):
     seen = set()
     plies = count = 0
     with (out / "games.tsv").open("wb") as tsv:
@@ -227,6 +228,30 @@ def dataset(state, cfg, out):
                 new = count
     require(count-new == cfg["games"] // 10, "insufficient replay")
     return new, count, plies
+
+
+def dataset(state, cfg, out):
+    if cfg["recipe"] < 3:
+        return legacy_dataset(state, cfg, out)
+    seen = set()
+    plies = 0
+    with (out / "games.tsv").open("wb") as tsv:
+        for game in fresh(state, cfg):
+            key = trajectory_id(game)
+            if key in seen:
+                continue
+            row = export_games(Dataset([game], [], {}))
+            tsv.write(row if not seen else row.split(b"\n", 1)[1])
+            seen.add(key)
+            plies += game["ply_count"]
+        require(len(seen) >= cfg["games"] * .9, "too many duplicates")
+        selected, report = select_replay(replay(state, cfg["round"]), seen,
+                                         cfg["games"] // 10, cfg["seed"]+25000)
+        for _, length, row in selected:
+            tsv.write(row)
+            plies += length
+    save(out / "selection.json", report)
+    return len(seen), len(seen)+len(selected), plies
 
 
 def fit(cli, state, cfg):
@@ -252,8 +277,11 @@ def fit(cli, state, cfg):
                     keys.discard(line.strip())
         openings = [o for o in openings if o["position_key"] in keys][:cfg["pairs"]]
         require(len(openings) == cfg["pairs"], "too few unseen positions")
-        save(d / "training.json", dict(candidate=candidate, parent=parent.stem, unique=unique,
-             replay=count-unique, data_sha256=sha(out / "games.tsv"), metrics=metrics, openings=openings))
+        info = dict(candidate=candidate, parent=parent.stem, unique=unique,
+                    replay=count-unique, data_sha256=sha(out / "games.tsv"), metrics=metrics, openings=openings)
+        if cfg["recipe"] == 3:
+            info["selection"] = read(out / "selection.json")
+        save(d / "training.json", info)
         print("trained", candidate, unique, count, flush=True)
 
 
@@ -314,7 +342,7 @@ def score_round(state, cfg, info, proof, cli=None):
     result = dict(score=score, wins=scores.count(1), draws=scores.count(.5), losses=scores.count(0),
                   promoted=passed, pilot=cfg["pilot"], parent=cfg["parent"], candidate=info["candidate"],
                   champion=info["candidate"] if passed else cfg["parent"])
-    if cfg["recipe"] == 2:
+    if cfg["recipe"] >= 2:
         result["evidence"] = proof
     return result
 
@@ -332,6 +360,8 @@ def audit_round(cli, state, cfg):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         new, count, plies = dataset(state, cfg, out)
+        if cfg["recipe"] == 3:
+            require(info["selection"] == read(out / "selection.json"), "replay selection changed")
         data = out / "games.tsv"
         require((new, count, plies) == (info["unique"], info["metrics"]["games"], info["metrics"]["examples"])
                 and sha(data) == info["data_sha256"], "dataset differs from training")
@@ -342,7 +372,7 @@ def audit_round(cli, state, cfg):
 
 
 def decide(cli, state, cfg):
-    require(cfg["recipe"] == 2 and active(state, cfg["round"]).stem == cfg["parent"], "stale parent")
+    require(cfg["recipe"] in (2, 3) and active(state, cfg["round"]).stem == cfg["parent"], "stale parent")
     result = audit_round(cli, state, cfg)
     save(folder(state, cfg["round"]) / "decision.json", result)
     print(result, flush=True)
