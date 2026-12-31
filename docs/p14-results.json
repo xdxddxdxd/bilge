@@ -1,0 +1,113 @@
+{
+  "sources": [
+    {
+      "settings": {
+        "partition": "evaluation_external",
+        "pairs": 32,
+        "seed": 14000001,
+        "depth": 5,
+        "elo": 1320,
+        "model": "806c97b7de71555ea1f7c3a90f154945748ed93bfdf3d4481055c28d8e6166c1",
+        "cli": "6ca4d607404c2905ae7d4d583b5c4b3ba702f9dac5ef4c50f686a1ce53dc8224",
+        "reference": "00628bd9c9855c1b7ff93d7f8d51b413586cdc6336fe637f9a14a61531a05aca",
+        "arbiter": "1.11.2"
+      },
+      "result": {
+        "games": 64,
+        "pairs": 32,
+        "wins": 22,
+        "draws": 13,
+        "losses": 29,
+        "points": 28.5,
+        "score": 0.4453125,
+        "white": 0.34375,
+        "black": 0.546875,
+        "pair_points": {
+          "0": 8,
+          "0.5": 6,
+          "1": 8,
+          "1.5": 5,
+          "2": 5
+        },
+        "score_interval": [
+          0.22756331239387917,
+          0.6787538689578418
+        ],
+        "nominal_performance": 1281.8,
+        "nominal_interval": [
+          1107.7,
+          1449.9
+        ]
+      }
+    },
+    {
+      "settings": {
+        "partition": "evaluation_external",
+        "pairs": 16,
+        "seed": 14000002,
+        "depth": 5,
+        "elo": 1320,
+        "model": "806c97b7de71555ea1f7c3a90f154945748ed93bfdf3d4481055c28d8e6166c1",
+        "cli": "6e3d310cef330b903ec92540b44f525f93586717a7d2a3e13faa7bf413c88d42",
+        "reference": "00628bd9c9855c1b7ff93d7f8d51b413586cdc6336fe637f9a14a61531a05aca",
+        "arbiter": "1.11.2"
+      },
+      "result": {
+        "games": 32,
+        "pairs": 16,
+        "wins": 8,
+        "draws": 7,
+        "losses": 17,
+        "points": 11.5,
+        "score": 0.359375,
+        "white": 0.25,
+        "black": 0.46875,
+        "pair_points": {
+          "0": 5,
+          "0.5": 3,
+          "1": 5,
+          "1.5": 2,
+          "2": 1
+        },
+        "score_interval": [
+          0.10404891473930523,
+          0.6899822740180779
+        ],
+        "nominal_performance": 1219.6,
+        "nominal_interval": [
+          946.0,
+          1459.0
+        ]
+      }
+    }
+  ],
+  "plies": 10926,
+  "overall": {
+    "games": 96,
+    "pairs": 48,
+    "wins": 30,
+    "draws": 20,
+    "losses": 46,
+    "points": 40.0,
+    "score": 0.4166666666666667,
+    "white": 0.3125,
+    "black": 0.5208333333333334,
+    "pair_points": {
+      "0": 13,
+      "0.5": 9,
+      "1": 13,
+      "1.5": 7,
+      "2": 6
+    },
+    "score_interval": [
+      0.23863995211577704,
+      0.6110016214304255
+    ],
+    "nominal_performance": 1261.5,
+    "nominal_interval": [
+      1118.5,
+      1398.4
+    ]
+  },
+  "source_commit": "df09fdb8e0da607a480da5bb00726788ef465eb2"
+}
