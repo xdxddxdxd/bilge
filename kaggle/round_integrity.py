@@ -57,7 +57,7 @@ def evidence(state, d, cfg, info, size):
 
 
 def check_training(state, d, cfg, info):
-    if cfg["recipe"] == 3:
+    if cfg["recipe"] >= 3:
         selection = info["selection"]
         require(selection["seed"] == cfg["seed"]+25000 and
                 selection["scanned"] >= selection["eligible"] >= info["replay"] and

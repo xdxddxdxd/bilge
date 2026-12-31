@@ -1,4 +1,4 @@
-"""Bilge P13. Balance replay across generations and verify each promotion."""
+"""Bilge P15. Balance replay across generations and verify each promotion."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gzip
@@ -106,14 +106,14 @@ def records(path):
 
 def configuration(n, pilot, parent, engine, recipe):
     config = dict(engine=engine, parent=parent, round=n, pilot=pilot,
-                  games=60 if pilot else 10000, pairs=8 if pilot else 200,
+                  games=60 if pilot else (20000 if recipe == 4 else 10000), pairs=8 if pilot else 200,
                   seed=1000000000 + 100000*n, recipe=recipe)
     config["id"] = str(uuid5(NAMESPACE_URL, json.dumps(config, sort_keys=True)))
     return config
 
 
 def verify_plan(cfg, n, parent):
-    require(type(cfg["pilot"]) is bool and cfg["recipe"] in (1, 2, 3)
+    require(type(cfg["pilot"]) is bool and cfg["recipe"] in (1, 2, 3, 4)
             and re.fullmatch("[a-f0-9]{40}", cfg["engine"])
             and (cfg["recipe"] >= 2 or cfg["engine"] == LEGACY_ENGINE)
             and cfg == configuration(n, cfg["pilot"], parent, cfg["engine"], cfg["recipe"]),
@@ -133,7 +133,7 @@ def plan(state, n, pilot):
         verify_plan(cfg, n, parent.stem)
         require(cfg["pilot"] == pilot, "wrong round type")
         return cfg
-    cfg = configuration(n, pilot, parent.stem, source_commit(), 3)
+    cfg = configuration(n, pilot, parent.stem, source_commit(), 4)
     save(d / "plan.json", cfg)
     return cfg
 
@@ -279,7 +279,7 @@ def fit(cli, state, cfg):
         require(len(openings) == cfg["pairs"], "too few unseen positions")
         info = dict(candidate=candidate, parent=parent.stem, unique=unique,
                     replay=count-unique, data_sha256=sha(out / "games.tsv"), metrics=metrics, openings=openings)
-        if cfg["recipe"] == 3:
+        if cfg["recipe"] >= 3:
             info["selection"] = read(out / "selection.json")
         save(d / "training.json", info)
         print("trained", candidate, unique, count, flush=True)
@@ -360,7 +360,7 @@ def audit_round(cli, state, cfg):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         new, count, plies = dataset(state, cfg, out)
-        if cfg["recipe"] == 3:
+        if cfg["recipe"] >= 3:
             require(info["selection"] == read(out / "selection.json"), "replay selection changed")
         data = out / "games.tsv"
         require((new, count, plies) == (info["unique"], info["metrics"]["games"], info["metrics"]["examples"])
@@ -372,7 +372,7 @@ def audit_round(cli, state, cfg):
 
 
 def decide(cli, state, cfg):
-    require(cfg["recipe"] in (2, 3) and active(state, cfg["round"]).stem == cfg["parent"], "stale parent")
+    require(cfg["recipe"] in (2, 3, 4) and active(state, cfg["round"]).stem == cfg["parent"], "stale parent")
     result = audit_round(cli, state, cfg)
     save(folder(state, cfg["round"]) / "decision.json", result)
     print(result, flush=True)
