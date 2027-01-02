@@ -93,7 +93,8 @@ SelfPlayResult play_self_game(Position initial, const Evaluator& white, const Ev
             const auto result = detail::measure(timing ? &timing->search : nullptr, [&] {
                 return search(game, evaluate, options.dead_budget, stop, options.witness_retry_budget,
                     timing ? &timing->components : nullptr, true,
-                    whites_turn ? options.white_depth : options.black_depth);
+                    whites_turn ? options.white_depth : options.black_depth,
+                    whites_turn ? options.white_search : options.black_search);
             });
             if (stop.stop_requested()) {
                 return {SelfPlayEnd::interrupted, std::move(moves), std::nullopt, std::nullopt, std::nullopt,

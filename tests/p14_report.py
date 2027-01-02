@@ -80,7 +80,9 @@ def audit(folders, model):
                 b = board.copy()
                 for move in game["moves"][8:]:
                     require(not b.is_game_over(claim_draw=True), "game continued after termination")
-                    b.push_uci(move)
+                    parsed = chess.Move.from_uci(move)
+                    require(parsed in b.legal_moves, "illegal move")
+                    b.push(parsed)
                 outcome = b.outcome(claim_draw=True)
                 require(outcome and outcome.result() == game["result"]
                         and outcome.termination.name == game["termination"], "result mismatch")

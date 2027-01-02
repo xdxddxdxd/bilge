@@ -24,6 +24,8 @@ struct SelfPlayOptions {
     bool profile_timing = false;
     unsigned white_depth = search_depth;
     unsigned black_depth = search_depth;
+    SearchOptions white_search{};
+    SearchOptions black_search{};
 };
 
 struct SelfPlayTiming {

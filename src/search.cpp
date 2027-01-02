@@ -32,6 +32,16 @@ struct SearchAccess {
         return game.claims_for(next, timing);
     }
 
+    static std::string context(const Game& game) {
+        std::string key;
+        const auto first = game.first_repetition_ply();
+        if (!first) key += game.initial_key_;
+        for (auto i = std::max(first, std::size_t{1}); i <= game.history_.size(); ++i) {
+            key += game.history_[i - 1].key;
+        }
+        return key;
+    }
+
     static bool can_announce_draw(const Game& game) {
         const auto clock = game.position_.halfmove_clock();
         if (clock >= 99) {
@@ -143,7 +153,15 @@ struct Search {
     std::unordered_map<std::string, GameStatus> verified_statuses;
     LeafTable leaves;
     unsigned root_depth;
-    int lowest_mate_score = search_mate_score - static_cast<int>(root_depth);
+    SearchOptions options;
+    int lowest_mate_score = search_mate_score - static_cast<int>(root_depth + options.quiescence);
+    struct Entry {
+        std::string history;
+        unsigned depth;
+        int score;
+        Move move;
+    };
+    std::unordered_map<std::string, Entry> table{};
     std::array<ReplyOrder, max_search_depth> replies{};
 
     GameStatus position_status(const Game& game, std::size_t budget, RuleTiming* rule_timing) {
@@ -167,14 +185,42 @@ struct Search {
         return status;
     }
 
-    NodeResult visit(Game& game, unsigned depth, int alpha, int beta) {
+    NodeResult visit(Game& game, unsigned depth, int alpha, int beta, unsigned extra = 0) {
+        if (!options.transpositions || depth == 0 || depth == root_depth || stop.stop_requested()) {
+            return expand(game, depth, alpha, beta, extra, {});
+        }
+        // The FEN identifies a legal hint. Scores also require identical reversible history
+        // and remaining depth. Each iteration has its own table for mate distance.
+        auto key = game.position().fen();
+        std::optional<Move> hint;
+        if (auto it = table.find(key); it != table.end()) {
+            const auto& entry = it->second;
+            hint = entry.move;
+            if (entry.depth == depth && entry.history == detail::SearchAccess::context(game)) {
+                if (timing) ++timing->tt_hits;
+                return {entry.score, entry.move};
+            }
+        }
+        auto result = expand(game, depth, alpha, beta, extra, hint);
+        if (table.size() < 16384 && result.score && *result.score > alpha && *result.score < beta &&
+            result.action && std::holds_alternative<Move>(*result.action)) {
+            table.insert_or_assign(std::move(key), Entry{detail::SearchAccess::context(game), depth,
+                *result.score, std::get<Move>(*result.action)});
+        }
+        return result;
+    }
+
+    NodeResult expand(Game& game, unsigned depth, int alpha, int beta, unsigned extra,
+                      std::optional<Move> hint) {
         if (stop.stop_requested()) {
             return {};
         }
         ++nodes;
+        const bool extend = depth == 0 && extra < options.quiescence;
+        if (extra && timing) ++timing->qnodes;
         std::optional<LeafEntry>* slot = nullptr;
         bool hit = false;
-        if (depth == 0 && !leaves.empty()) {
+        if (depth == 0 && !extend && !leaves.empty()) {
             slot = &leaves[detail::SearchAccess::leaf_index(game) % leaf_slots];
             hit = slot->has_value() && (*slot)->position == game.position();
             if (hit) {
@@ -197,7 +243,7 @@ struct Search {
         const auto status = detail::measure(rules, [&] {
             return position_status(game, zero_leaf ? 0 : dead_budget, rule_timing);
         });
-        const auto ply = static_cast<int>(root_depth - depth);
+        const auto ply = static_cast<int>(root_depth - depth + extra);
         if (status.winner) {
             return {-search_mate_score + ply, std::nullopt};
         }
@@ -208,7 +254,9 @@ struct Search {
             return {std::nullopt, std::nullopt, game.position().fen()};
         }
 
-        if (depth == 0) {
+        const bool evasion = extend && game.position().in_check(game.position().turn());
+        NodeResult best{-infinity, std::nullopt};
+        if (depth == 0 && !evasion) {
             const auto score = hit ? (*slot)->score : detail::measure(timing ? &timing->model : nullptr, [&] {
                 return evaluate(game.position());
             });
@@ -218,18 +266,19 @@ struct Search {
             if (slot && !hit) {
                 slot->emplace(game.position(), score);
             }
-            if (score < 0 && detail::measure(rules, [&] {
+            if (!extend && score < 0 && detail::measure(rules, [&] {
                     return find_draw(game, status.claims, nullptr, rule_timing);
                 })) {
                 return {0, std::nullopt};
             }
-            return {score, std::nullopt};
+            if (!extend || score >= beta) return {score, std::nullopt};
+            best.score = score;
+            alpha = std::max(alpha, score);
         }
 
         auto moves = game.position().legal_moves();
         const auto draw = detail::measure(rules, [&] { return find_draw(game, status.claims, &moves, rule_timing); });
-        NodeResult best{-infinity, std::nullopt};
-        if (draw) {
+        if (draw && *best.score <= 0) {
             best = {0, *draw};
             alpha = std::max(alpha, 0);
             if (alpha >= beta) {
@@ -238,15 +287,22 @@ struct Search {
         }
 
         // Preserve root tie-breaking and the full proof mode's unresolved paths.
-        auto* order = depth < root_depth && dead_budget == material_only_dead_check && evaluate
+        auto* order = depth > 0 && depth < root_depth && dead_budget == material_only_dead_check && evaluate
             ? &replies[depth] : nullptr;
         if (order) {
             order->prioritize(moves);
         }
+        if (hint) {
+            auto it = std::find(moves.begin(), moves.end(), *hint);
+            if (it != moves.end()) std::rotate(moves.begin(), it, it + 1);
+        }
         std::optional<std::string> unresolved_child;
         for (const auto move : moves) {
+            if (extend && !evasion && !game.position().is_capture(move) &&
+                move.promotion == PieceType::none) continue;
             detail::SearchAccess::apply(game, move);
-            auto child = visit(game, depth - 1, -beta, -alpha);
+            auto child = depth ? visit(game, depth - 1, -beta, -alpha)
+                               : visit(game, 0, -beta, -alpha, extra + 1);
             if (!game.undo_move()) {
                 throw std::logic_error("search could not undo a generated legal move");
             }
@@ -292,13 +348,30 @@ struct Search {
 } // namespace
 
 SearchResult search(Game game, const Evaluator& evaluate, std::size_t dead_budget, std::stop_token stop,
-    std::size_t witness_retry_budget, SearchTiming* timing, bool cache_leaves, unsigned depth) {
+    std::size_t witness_retry_budget, SearchTiming* timing, bool cache_leaves, unsigned depth, SearchOptions options) {
+    if (options.quiescence > 4 || (options.quiescence && !evaluate)) {
+        throw std::invalid_argument("quiescence requires a model and at most 4 extra plies");
+    }
     if (!valid_depth(depth)) {
         throw std::invalid_argument("search depth must be 3, 4 or 5");
     }
     Search state{evaluate, dead_budget, witness_retry_budget, stop, timing, 0, {},
-        LeafTable(cache_leaves && evaluate ? leaf_slots : 0), depth};
-    auto result = state.visit(game, depth, -infinity, infinity);
+        LeafTable(cache_leaves && evaluate ? leaf_slots : 0), depth, options};
+    NodeResult result{};
+    for (unsigned d = options.iterative ? 1U : depth; d <= depth; ++d) {
+        state.root_depth = d;
+        state.table.clear();
+        // Aspiration window around the previous score. Never publish a bound.
+        if (result.score && dead_budget == material_only_dead_check) {
+            const int low = std::max(-infinity, *result.score - 100);
+            const int high = std::min(infinity, *result.score + 100);
+            result = state.visit(game, d, low, high);
+            if (stop.stop_requested()) break;
+            if (result.score && *result.score > low && *result.score < high) continue;
+        }
+        result = state.visit(game, d, -infinity, infinity);
+        if (stop.stop_requested()) break;
+    }
     if (stop.stop_requested()) {
         return {std::nullopt, std::nullopt, state.nodes, std::nullopt};
     }

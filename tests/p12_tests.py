@@ -116,6 +116,12 @@ class Replicas(unittest.TestCase):
         self.assertEqual(read(folder(self.k,1)/"takeover.json")["role"], "kaggle")
         self.assertEqual(json.loads(self.git("-C","origin","show","p10:rounds/000001/takeover.json"))["role"],"colab")
 
+    def test_existing_model_is_immutable(self):
+        (self.k / "models/root.json").write_text('{"changed":true}')
+        with self.assertRaisesRegex(ValueError, "overwrite archived models"):
+            exchange(self.k, number=3, role="kaggle")
+        self.assertEqual(json.loads(self.git("-C","origin","show","p10:models/root.json")), {})
+
     def test_conflicting_results_abort_rebase(self):
         for repo, role in ((self.k,"kaggle"), (self.c,"colab")):
             save(folder(repo,1)/"plan.json", dict(role=role))

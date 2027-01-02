@@ -217,6 +217,25 @@ void leaf_transpositions() {
     std::cout << "Leaf cache hits=" << hits << '\n';
 }
 
+void p17_search() {
+    const Evaluator eval = [](const Position& p) { return p.turn() == Color::white ? 30 : -30; };
+    Game game;
+    for (const auto move : {"g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1"}) {
+        require(game.replay(*parse_coordinate(move)), "history");
+    }
+    for (auto q : {0U, 2U}) {
+        SearchTiming stats;
+        const auto base = search(game, eval, material_only_dead_check, {}, 0, nullptr, false, 3, {q});
+        const auto opt = search(game, eval, material_only_dead_check, {}, 0, &stats, true, 3, {q,true,true});
+        require(opt.action == base.action && opt.score == base.score && opt.score == 0,
+                "prospective draw survives iterative deepening and TT");
+        require(!q || stats.qnodes > 0, "extended search visits tactical moves");
+    }
+    const Game mate(Position::from_fen("k7/8/1K6/5Q2/8/8/8/8 w - - 0 1"));
+    require(search(mate, eval, material_only_dead_check, {}, 0, nullptr, true, 3,
+                   {2,true,true}).score == search_mate_score - 1, "mate distance");
+}
+
 void proven_mate_after_unknown_move() {
     const Game game(Position::from_fen("k7/8/1K6/5Q2/8/8/8/8 w - - 0 1"));
     constexpr std::size_t budget = 20;
@@ -234,6 +253,7 @@ void proven_mate_after_unknown_move() {
 
 int main() {
     try {
+        p17_search();
         terminal_positions();
         draw_claims_and_history();
         evaluator_and_unknown();

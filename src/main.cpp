@@ -15,6 +15,7 @@
 #include <limits>
 #include <mutex>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -34,6 +35,17 @@ Number read_number(std::string_view input, std::string_view field) {
     return value;
 }
 
+template <>
+double read_number<double>(std::string_view input, std::string_view field) {
+    std::istringstream stream{std::string(input)};
+    stream.imbue(std::locale::classic());
+    double value{};
+    if (!(stream >> std::noskipws >> value) || !stream.eof()) {
+        throw std::invalid_argument("invalid " + std::string(field));
+    }
+    return value;
+}
+
 Move read_move(std::string_view text) {
     if (const auto move = parse_coordinate(text)) {
         return *move;
@@ -42,6 +54,9 @@ Move read_move(std::string_view text) {
 }
 
 struct Options {
+    SearchOptions engine{};
+    bool black_legacy = false;
+    bool white_legacy = false;
     std::string_view fen = initial_fen;
     std::size_t dead_budget = default_dead_budget;
     std::size_t witness_retry_budget = 0;
@@ -71,7 +86,17 @@ Options parse_options(int argc, char** argv, int first, std::string_view command
             }
             return std::string_view(argv[++i]);
         };
-        if (arg == "--fen" && command != "pgn") {
+        if ((command == "search" || command == "self-play") && arg == "--qdepth") {
+            options.engine.quiescence = read_number<unsigned>(value(), "quiescence depth");
+        } else if ((command == "search" || command == "self-play") && arg == "--tt") {
+            options.engine.transpositions = true;
+        } else if ((command == "search" || command == "self-play") && arg == "--iterative") {
+            options.engine.iterative = true;
+        } else if (command == "self-play" && arg == "--black-legacy") {
+            options.black_legacy = true;
+        } else if (command == "self-play" && arg == "--white-legacy") {
+            options.white_legacy = true;
+        } else if (arg == "--fen" && command != "pgn") {
             options.fen = value();
         } else if (arg == "--dead-budget" &&
             (command == "status" || command == "pgn" || command == "search" || command == "self-play")) {
@@ -331,11 +356,13 @@ int show_search(Position position, const Options& options) {
         evaluate = WdlModel::Inference(read_model(*options.model));
     }
     const auto start = std::chrono::steady_clock::now();
+    SearchTiming timing;
     const auto result = search(game, evaluate, options.dead_budget, {}, options.witness_retry_budget,
-        nullptr, true, options.depth);
+        options.profile_timing ? &timing : nullptr, true, options.depth, options.engine);
     const auto elapsed = std::chrono::steady_clock::now() - start;
     std::cout << "depth=" << options.depth << '\n';
     if (options.profile_timing) {
+        std::cout << "tt_hits=" << timing.tt_hits << "\nqnodes=" << timing.qnodes << '\n';
         std::cout << "search_ns=" << std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count() << '\n';
     }
     std::cout << "nodes=" << result.nodes << '\n';
@@ -412,7 +439,9 @@ int show_self_play(Position position, const Options& options) {
     const auto result = play_self_game(std::move(position), evaluate_white,
         evaluate_black ? evaluate_black : evaluate_white,
         {options.seed, options.max_plies, epsilon, options.dead_budget, options.witness_retry_budget,
-            options.profile_timing, options.depth, black_depth},
+            options.profile_timing, options.depth, black_depth,
+            options.white_legacy ? SearchOptions{} : options.engine,
+            options.black_legacy ? SearchOptions{} : options.engine},
         timelimit.get_token(), options.moves, progress);
     timer.request_stop();
 
@@ -506,15 +535,15 @@ void usage() {
         << "                 [--dead-budget N] [--witness-retry N] [--verify-history]\n"
         << "                 [--dead-check full|material]  (status, search and self-play)\n"
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
-        << "                 [--depth 3|4|5] [--profile-timing]\n"
+        << "                 [--depth 3|4|5] [--profile-timing] [--tt] [--iterative] [--qdepth 0..4]\n"
         << "chess_cli model init SEED FILE\n"
         << "chess_cli model validate GAMES.tsv [OPENING_PLIES]\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
         << "chess_cli model train BASELINE GAMES.tsv CANDIDATE EPOCHS RATE SHUFFLE_SEED [--compare-recipes|--balanced]\n"
         << "chess_cli self-play --model FILE [--black-model FILE] [--fen FEN] [--seed N] [--max-plies N] [--seconds N]\n"
-        << "                    [--depth 3|4|5] [--black-depth 3|4|5]\n"
+        << "                    [--depth 3|4|5] [--black-depth 3|4|5] [--tt] [--iterative] [--qdepth 0..4] [--white-legacy|--black-legacy]\n"
         << "                    [--moves MOVE ...]  (max plies counts only new moves)\n"
-        << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N] [--profile-timing]\n"
+        << "                    [--exploration-percent N] [--dead-budget N] [--witness-retry N] [--profile-timing] [--tt] [--iterative] [--qdepth 0..4]\n"
         << "                    [--progress-every N]  (prints progress to stderr; --seconds 0 disables the timer)\n"
         << "chess_cli pgn validate|normalize FILE [--dead-budget N]\n";
 }

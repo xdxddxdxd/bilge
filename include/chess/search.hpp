@@ -39,7 +39,15 @@ struct SearchResult {
     std::optional<std::string> unresolved_fen;
 };
 
+struct SearchOptions {
+    unsigned quiescence = 0;
+    bool transpositions = false;
+    bool iterative = false;
+};
+
 struct SearchTiming {
+    std::size_t tt_hits = 0;
+    std::size_t qnodes = 0;
     std::chrono::steady_clock::duration rules{};
     std::chrono::steady_clock::duration model{};
     RuleTiming rule_breakdown;
@@ -56,6 +64,7 @@ struct SearchTiming {
 // If provided, timing accumulates checks and evaluator work, even on a stop.
 [[nodiscard]] SearchResult search(Game game, const Evaluator& evaluate = {},
     std::size_t dead_budget = default_dead_budget, std::stop_token stop = {}, std::size_t witness_retry_budget = 0,
-    SearchTiming* timing = nullptr, bool cache_leaves = true, unsigned depth = search_depth);
+    SearchTiming* timing = nullptr, bool cache_leaves = true, unsigned depth = search_depth,
+    SearchOptions options = {});
 
 } // namespace chess

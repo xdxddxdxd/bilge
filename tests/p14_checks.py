@@ -44,6 +44,11 @@ class Ratings(unittest.TestCase):
                           moves=prefix+"f2f3 e7e5 g2g4 d8h4".split(),opponent="Stockfish 16")
                 (p/f"0000-{int(color)}.json").write_text(json.dumps(game))
             self.assertEqual(audit([p],"sample")["overall"]["score"],.5)
+            game["moves"][8:8] = ["0000", "0000"]
+            (p/"0000-0.json").write_text(json.dumps(game))
+            with self.assertRaisesRegex(ValueError, "illegal move"):
+                audit([p],"sample")
+            del game["moves"][8:10]
             game["result"]="1-0"
             (p/"0000-0.json").write_text(json.dumps(game))
             with self.assertRaisesRegex(ValueError,"result mismatch"):

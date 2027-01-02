@@ -56,6 +56,10 @@ def exchange(state, git_env=None, *, number=None, role=None, retries=5, read_onl
             git("merge", "--ff-only", remote)
             return
         ahead = git("rev-list", "--count", remote+"..HEAD").stdout.strip() != "0"
+        if ahead:
+            modified = git("diff", "--name-only", "--no-renames", "--diff-filter=a",
+                           remote+"...HEAD", "--", "models").stdout
+            require(not modified, "refusing to overwrite archived models")
         if number is not None:
             prefix = f"rounds/{number:06d}/"
             marker = prefix + "takeover.json"
