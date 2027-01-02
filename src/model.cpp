@@ -64,10 +64,16 @@ int score_of(Wdl wdl) {
 
 } // namespace
 
-WdlModel::WdlModel(std::uint64_t seed) : seed_(seed), parameters_(parameter_count) {}
+WdlModel::WdlModel(std::uint64_t seed, std::size_t first, std::size_t second)
+    : hidden_size(first), second_size(second),
+      output_start(first * (input_size + 1) + second * (first + 1)), seed_(seed),
+      parameters_(output_start + output_size * ((second ? second : first) + 1)) {}
 
-WdlModel WdlModel::initialize(std::uint64_t seed) {
-    WdlModel model(seed);
+WdlModel WdlModel::initialize(std::uint64_t seed, std::string_view architecture) {
+    if (architecture != "16" && architecture != "32" && architecture != "64" && architecture != "64x32")
+        throw std::invalid_argument("expected architecture 16, 32, 64 or 64x32");
+    WdlModel model(seed, architecture == "16" ? 16 : architecture == "32" ? 32 : 64,
+                   architecture == "64x32" ? 32 : 0);
     std::mt19937_64 generator(seed);
     const auto initialize_layer = [&](std::size_t start, std::size_t inputs, std::size_t neurons) {
         const auto limit = std::sqrt(6.0 / static_cast<double>(inputs + neurons));
@@ -79,8 +85,10 @@ WdlModel WdlModel::initialize(std::uint64_t seed) {
             }
         }
     };
-    initialize_layer(0, input_size, hidden_size);
-    initialize_layer(output_start, hidden_size, output_size);
+    initialize_layer(0, input_size, model.hidden_size);
+    if (model.second_size)
+        initialize_layer(model.hidden_size * (input_size + 1), model.hidden_size, model.second_size);
+    initialize_layer(model.output_start, model.second_size ? model.second_size : model.hidden_size, output_size);
     return model;
 }
 
@@ -121,15 +129,22 @@ WdlModel::ForwardPass WdlModel::forward(const Input& input) const {
         }
         pass.hidden[neuron] = std::tanh(sum);
     }
-    finish(pass, parameters_.data() + output_start);
+    finish(pass, parameters_.data() + hidden_size * (input_size + 1), hidden_size, second_size);
     return pass;
 }
 
-void WdlModel::finish(ForwardPass& pass, const double* output_weights) {
+void WdlModel::finish(ForwardPass& pass, const double* tail, std::size_t first, std::size_t second) {
+    for (std::size_t n = 0; n < second; ++n) {
+        const double sum = std::inner_product(pass.hidden.data(), pass.hidden.data() + first, tail, tail[first]);
+        if (!std::isfinite(sum)) throw std::runtime_error("non-finite second layer");
+        pass.second[n] = std::tanh(sum);
+        tail += first + 1;
+    }
+    const auto* last = second ? pass.second.data() : pass.hidden.data();
+    const auto width = second ? second : first;
     for (std::size_t outcome = 0; outcome < output_size; ++outcome) {
-        const auto offset = outcome * (hidden_size + 1);
-        pass.logits[outcome] = std::inner_product(pass.hidden.begin(), pass.hidden.end(),
-            output_weights + offset, output_weights[offset + hidden_size]);
+        pass.logits[outcome] = std::inner_product(last, last + width, tail, tail[width]);
+        tail += width + 1;
         if (!std::isfinite(pass.logits[outcome])) {
             throw std::runtime_error("non-finite model logit");
         }
@@ -154,8 +169,11 @@ int WdlModel::search_score(const Position& position) const {
     return score_of(predict(position));
 }
 
-WdlModel::Inference::Inference(const WdlModel& model) : weights_(input_size) {
-    // Place all 16 weights for an active feature next to each other.
+WdlModel::Inference::Inference(const WdlModel& model) : weights_(input_size),
+    hidden_size(model.hidden_size), second_size(model.second_size),
+    tail_(model.parameters_.data() + hidden_size * (input_size + 1),
+          model.parameters_.data() + model.parameters_.size()), prefix_{} {
+    // Place all weights for an active feature next to each other.
     for (std::size_t n = 0; n < hidden_size; ++n) {
         const auto offset = n * (input_size + 1);
         for (std::size_t i = 0; i < input_size; ++i) {
@@ -164,7 +182,7 @@ WdlModel::Inference::Inference(const WdlModel& model) : weights_(input_size) {
         prefix_[0][n] = model.parameters_[offset + input_size];
     }
     std::fill(prefix_.begin() + 1, prefix_.end(), prefix_[0]);
-    std::copy_n(model.parameters_.data() + output_start, output_.size(), output_.begin());
+
 }
 
 Wdl WdlModel::Inference::predict(const Position& position) {
@@ -199,7 +217,7 @@ Wdl WdlModel::Inference::predict(const Position& position) {
         if (!std::isfinite(sum)) throw std::runtime_error("non-finite model activation");
         pass.hidden[n] = std::tanh(sum);
     }
-    finish(pass, output_.data());
+    finish(pass, tail_.data(), hidden_size, second_size);
     return {pass.probabilities[0], pass.probabilities[1], pass.probabilities[2]};
 }
 
@@ -233,14 +251,29 @@ double WdlModel::train_sample(const Position& position, Outcome target, double l
     auto output_gradient = pass.probabilities;
     output_gradient[target_index] -= 1.0;
     Hidden hidden_gradient{};
+    const auto width = second_size ? second_size : hidden_size;
+    const auto& last = second_size ? pass.second : pass.hidden;
     auto updated = parameters_;
     for (std::size_t outcome = 0; outcome < output_size; ++outcome) {
-        const auto offset = output_start + outcome * (hidden_size + 1);
-        for (std::size_t neuron = 0; neuron < hidden_size; ++neuron) {
+        const auto offset = output_start + outcome * (width + 1);
+        for (std::size_t neuron = 0; neuron < width; ++neuron) {
             hidden_gradient[neuron] += parameters_[offset + neuron] * output_gradient[outcome];
-            updated[offset + neuron] -= learning_rate * (output_gradient[outcome] * pass.hidden[neuron]);
+            updated[offset + neuron] -= learning_rate * (output_gradient[outcome] * last[neuron]);
         }
-        updated[offset + hidden_size] -= learning_rate * output_gradient[outcome];
+        updated[offset + width] -= learning_rate * output_gradient[outcome];
+    }
+    if (second_size) {
+        Hidden first_gradient{};
+        for (std::size_t n = 0; n < second_size; ++n) {
+            const auto offset = hidden_size * (input_size + 1) + n * (hidden_size + 1);
+            const auto delta = hidden_gradient[n] * (1.0 - pass.second[n] * pass.second[n]);
+            for (std::size_t j = 0; j < hidden_size; ++j) {
+                first_gradient[j] += parameters_[offset + j] * delta;
+                updated[offset + j] -= learning_rate * delta * pass.hidden[j];
+            }
+            updated[offset + hidden_size] -= learning_rate * delta;
+        }
+        hidden_gradient = first_gradient;
     }
     for (std::size_t neuron = 0; neuron < hidden_size; ++neuron) {
         const auto offset = neuron * (input_size + 1);
@@ -262,9 +295,14 @@ double WdlModel::train_sample(const Position& position, Outcome target, double l
 }
 
 void WdlModel::save(std::ostream& output) const {
-    output.write(checkpoint_header.data(), static_cast<std::streamsize>(checkpoint_header.size()));
+    output.write(checkpoint_header.data(), 8);
+    output.put(hidden_size == 16 ? 1 : 2);
     write_word(output, seed_);
     write_word(output, training_steps_);
+    if (hidden_size != 16) {
+        output.put(static_cast<char>(hidden_size));
+        output.put(static_cast<char>(second_size));
+    }
     for (const auto parameter : parameters_) {
         write_word(output, std::bit_cast<std::uint64_t>(parameter));
     }
@@ -276,12 +314,21 @@ void WdlModel::save(std::ostream& output) const {
 WdlModel WdlModel::load(std::istream& input) {
     std::array<char, checkpoint_header.size()> header{};
     input.read(header.data(), static_cast<std::streamsize>(header.size()));
-    if (std::string_view(header.data(), header.size()) != checkpoint_header) {
+    if (std::string_view(header.data(), 8) != checkpoint_header.substr(0, 8) ||
+        (header[8] != 1 && header[8] != 2)) {
         throw std::runtime_error("unsupported model checkpoint header or version");
     }
 
-    WdlModel model(read_word(input));
-    model.training_steps_ = read_word(input);
+    const auto seed = read_word(input);
+    const auto steps = read_word(input);
+    const auto first = header[8] == 1 ? 16 : input.get();
+    const auto second = header[8] == 1 ? 0 : input.get();
+    if (header[8] == 2 && !((first == 32 && second == 0) ||
+        (first == 64 && (second == 0 || second == 32)))) {
+        throw std::runtime_error("unsupported model architecture");
+    }
+    WdlModel model(seed, static_cast<std::size_t>(first), static_cast<std::size_t>(second));
+    model.training_steps_ = steps;
     for (auto& parameter : model.parameters_) {
         parameter = std::bit_cast<double>(read_word(input));
         if (!std::isfinite(parameter)) {

@@ -28,7 +28,7 @@ def sha(path):
 
 def steps(model):
     with model.open("rb") as f:
-        require(f.read(9) == b"BILGEWDL\x01", "wrong checkpoint format")
+        require(f.read(9) in (b"BILGEWDL\x01", b"BILGEWDL\x02"), "wrong checkpoint format")
         f.read(8)
         return int.from_bytes(f.read(8), "little")
 

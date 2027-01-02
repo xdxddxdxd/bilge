@@ -37,3 +37,7 @@ ctest --test-dir build -L quick --output-on-failure
 ```
 
 `model init` verilen tohumla eğitimsiz bir model oluşturur ve yeni bir checkpoint dosyası yazar. `model predict` başlangıç konumunu veya `--fen` ile verilen konumu değerlendirir. `win`, `draw` ve `loss` hamle sırasındaki tarafın olasılıklarıdır. `search --model` bu tahminlerden yaprak puanı hesaplar. `search` seçeneksiz çağrıldığında sıfır yaprak puanıyla çalışır.
+
+## Deneysel sürümler
+
+[P17 arama ve test sonuçları](docs/P17.md) · [P18 ağ seçenekleri ve mimari pilotu](docs/P18.md)

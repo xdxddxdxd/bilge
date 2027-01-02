@@ -266,8 +266,8 @@ void publish_model(const WdlModel& model, const std::filesystem::path& target) {
     std::filesystem::create_hard_link(staged_file, target);
 }
 
-void initialize_model(std::uint64_t seed, const std::filesystem::path& target) {
-    const auto model = WdlModel::initialize(seed);
+void initialize_model(std::uint64_t seed, const std::filesystem::path& target, std::string_view architecture) {
+    const auto model = WdlModel::initialize(seed, architecture);
     publish_model(model, target);
     std::cout << "seed=" << model.seed() << "\ntraining_steps=" << model.training_steps() << '\n';
 }
@@ -324,8 +324,8 @@ int model_command(int argc, char** argv) {
                   << "loss=" << prediction.loss << '\n';
         return 0;
     }
-    if (argc == 5 && std::string_view(argv[2]) == "init") {
-        initialize_model(read_number<std::uint64_t>(argv[3], "model seed"), argv[4]);
+    if ((argc == 5 || argc == 6) && std::string_view(argv[2]) == "init") {
+        initialize_model(read_number<std::uint64_t>(argv[3], "model seed"), argv[4], argc == 6 ? argv[5] : "16");
         return 0;
     }
     const bool compare_recipes = argc == 10 && std::string_view(argv[9]) == "--compare-recipes";
@@ -536,7 +536,7 @@ void usage() {
         << "                 [--dead-check full|material]  (status, search and self-play)\n"
         << "chess_cli search [--fen FEN] [--moves MOVE ...] [--dead-budget N] [--witness-retry N] [--model FILE]\n"
         << "                 [--depth 3|4|5] [--profile-timing] [--tt] [--iterative] [--qdepth 0..4]\n"
-        << "chess_cli model init SEED FILE\n"
+        << "chess_cli model init SEED FILE [16|32|64|64x32]\n"
         << "chess_cli model validate GAMES.tsv [OPENING_PLIES]\n"
         << "chess_cli model predict FILE [--fen FEN]\n"
         << "chess_cli model train BASELINE GAMES.tsv CANDIDATE EPOCHS RATE SHUFFLE_SEED [--compare-recipes|--balanced]\n"

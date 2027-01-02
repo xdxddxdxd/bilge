@@ -1,0 +1,86 @@
+{
+  "source": "d55a2c2747a010023591b529897e0dc1c429ee6db9886d6cc90d7a0ae0ff386c",
+  "sample": "8fe643b5b18b96851ac40704097ef9373ef0464c59aa4094b7345e6ec42f06e9",
+  "cli": "8531cdf0233d03fdc24b6c8cbf299a02e22ffeafc2a7e99b4a7b712fea8f97f8",
+  "seed": 180001,
+  "shuffle": 800001,
+  "rate": 0.01,
+  "depth": 3,
+  "results": {
+    "16": {
+      "seconds": 1.2958074269999997,
+      "sha256": "28e9e3cf92f837b17aa776ad03198c54d2c2bf3195b15be46c41838096da4370",
+      "bytes": 107825,
+      "games": "128",
+      "examples": "18803",
+      "win_examples": "6895",
+      "draw_examples": "5058",
+      "loss_examples": "6850",
+      "training_steps": "37606",
+      "recipe": "game_balanced_color_flip",
+      "updates_per_epoch": "37606",
+      "unique_archive_positions": "16161",
+      "epoch_loss": "0.96816727068987163"
+    },
+    "32": {
+      "seconds": 2.366248736000017,
+      "sha256": "0fd4fa5943077ec00b5767d024ca4765b2cb332d95d9b78f2f7b0a01617bf695",
+      "bytes": 215603,
+      "games": "128",
+      "examples": "18803",
+      "win_examples": "6895",
+      "draw_examples": "5058",
+      "loss_examples": "6850",
+      "training_steps": "37606",
+      "recipe": "game_balanced_color_flip",
+      "updates_per_epoch": "37606",
+      "unique_archive_positions": "16161",
+      "epoch_loss": "0.96902855097197615",
+      "points": [
+        4.0,
+        3.0
+      ],
+      "match_seconds": 2.714907928000031
+    },
+    "64": {
+      "seconds": 4.549758015999998,
+      "sha256": "dc96fec921b85f10eeaada05dc21422b980196a150bd6466027c15149da20890",
+      "bytes": 431155,
+      "games": "128",
+      "examples": "18803",
+      "win_examples": "6895",
+      "draw_examples": "5058",
+      "loss_examples": "6850",
+      "training_steps": "37606",
+      "recipe": "game_balanced_color_flip",
+      "updates_per_epoch": "37606",
+      "unique_archive_positions": "16161",
+      "epoch_loss": "0.97742146666652663",
+      "points": [
+        2.5,
+        4.0
+      ],
+      "match_seconds": 4.312254368000026
+    },
+    "64x32": {
+      "seconds": 4.77921474499999,
+      "sha256": "5b3c32ca0f15f935deb20fba1f1bad4c365df87e6eb37e69819f3c4d00c78fcd",
+      "bytes": 447027,
+      "games": "128",
+      "examples": "18803",
+      "win_examples": "6895",
+      "draw_examples": "5058",
+      "loss_examples": "6850",
+      "training_steps": "37606",
+      "recipe": "game_balanced_color_flip",
+      "updates_per_epoch": "37606",
+      "unique_archive_positions": "16161",
+      "epoch_loss": "0.96228622513796214",
+      "points": [
+        2.5,
+        3.5
+      ],
+      "match_seconds": 7.507972620999965
+    }
+  }
+}

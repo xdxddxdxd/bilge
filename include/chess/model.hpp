@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <vector>
+#include <string_view>
 
 namespace chess {
 
@@ -23,7 +24,7 @@ struct Wdl {
 class WdlModel {
 public:
     class Inference;
-    [[nodiscard]] static WdlModel initialize(std::uint64_t seed);
+    [[nodiscard]] static WdlModel initialize(std::uint64_t seed, std::string_view architecture = "16");
     [[nodiscard]] static WdlModel load(std::istream& input);
     void save(std::ostream& output) const;
 
@@ -39,17 +40,18 @@ public:
 
 private:
     static constexpr std::size_t input_size = 64 * 12 + 1 + 4 + 64 + 1;
-    static constexpr std::size_t hidden_size = 16;
     static constexpr std::size_t output_size = 3;
-    static constexpr std::size_t output_start = hidden_size * (input_size + 1);
-    static constexpr std::size_t parameter_count = output_start + output_size * (hidden_size + 1);
+    std::size_t hidden_size;
+    std::size_t second_size;
+    std::size_t output_start;
 
     using Input = std::array<double, input_size>;
-    using Hidden = std::array<double, hidden_size>;
+    using Hidden = std::array<double, 64>;
     using Output = std::array<double, output_size>;
 
     struct ForwardPass {
         Hidden hidden;
+        Hidden second;
         Output logits;
         Output probabilities;
         double max_logit;
@@ -58,10 +60,10 @@ private:
         [[nodiscard]] double cross_entropy(std::size_t target) const;
     };
 
-    explicit WdlModel(std::uint64_t seed);
+    WdlModel(std::uint64_t seed, std::size_t first, std::size_t second);
     [[nodiscard]] static Input encode(const Position& position);
     [[nodiscard]] ForwardPass forward(const Input& input) const;
-    static void finish(ForwardPass& pass, const double* output_weights);
+    static void finish(ForwardPass& pass, const double* tail, std::size_t first, std::size_t second);
 
     std::uint64_t seed_;
     std::uint64_t training_steps_ = 0;
@@ -77,7 +79,8 @@ public:
 
 private:
     std::vector<Hidden> weights_;
-    std::array<double, parameter_count - output_start> output_;
+    std::size_t hidden_size, second_size;
+    std::vector<double> tail_;
     std::array<std::uint64_t, 12> previous_{};
     std::array<Hidden, 13> prefix_;
 };

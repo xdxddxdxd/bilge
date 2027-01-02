@@ -39,7 +39,7 @@ WdlModel read(std::string_view bytes) {
 void set_parameter(std::string& bytes, std::size_t index, double value) {
     auto word = std::bit_cast<std::uint64_t>(value);
     for (std::size_t byte = 0; byte < 8; ++byte) {
-        bytes.at(header_size + index * 8 + byte) = static_cast<char>(static_cast<unsigned char>(word));
+        bytes.at(header_size + (bytes[8] == 2 ? 2U : 0U) + index * 8 + byte) = static_cast<char>(static_cast<unsigned char>(word));
         word >>= 8;
     }
 }
@@ -47,7 +47,7 @@ void set_parameter(std::string& bytes, std::size_t index, double value) {
 double parameter(const std::string& bytes, std::size_t index) {
     std::uint64_t word = 0;
     for (std::size_t byte = 8; byte > 0; --byte) {
-        word = (word << 8) | static_cast<unsigned char>(bytes.at(header_size + index * 8 + byte - 1));
+        word = (word << 8) | static_cast<unsigned char>(bytes.at(header_size + (bytes[8] == 2 ? 2U : 0U) + index * 8 + byte - 1));
     }
     return std::bit_cast<double>(word);
 }
@@ -85,6 +85,37 @@ void deterministic_checkpoint() {
         restored.predict(position) == wdl, "checkpoint must preserve metadata, parameters and prediction");
     require(model.search_score(position) == static_cast<int>(std::lround(1000.0 * (wdl.win - wdl.loss))),
         "incorrect WDL search score");
+}
+
+void architecture_checks() {
+    const auto position = Position::from_fen();
+    for (auto arch : {"32", "64", "64x32"}) {
+        auto model = WdlModel::initialize(17, arch);
+        const auto original = checkpoint(model);
+        const auto before = model.cross_entropy(position, Outcome::win);
+        (void)model.train_sample(position, Outcome::win, 0.001);
+        const auto bytes = checkpoint(model);
+        const auto restored = read(bytes);
+        require(restored.training_steps() == 1 && checkpoint(restored) == bytes &&
+                restored.cross_entropy(position, Outcome::win) < before, "wide training and reload");
+        require(WdlModel::Inference(restored).predict(position) == model.predict(position),
+                "wide incremental prediction");
+        if (std::string_view(arch) == "64x32") {
+            for (const auto index : {192U, 839U * 64, 839U * 64 + 65U * 32}) {
+                auto plus = original, minus = original;
+                const double weight = parameter(original, index);
+                set_parameter(plus, index, weight + 1e-5);
+                set_parameter(minus, index, weight - 1e-5);
+                const double gradient = (read(plus).cross_entropy(position, Outcome::win) -
+                    read(minus).cross_entropy(position, Outcome::win)) / 2e-5;
+                require(std::abs(gradient - (weight - parameter(bytes, index)) / 0.001) < 1e-8,
+                        "two-layer gradient differs from finite difference");
+            }
+        }
+        auto bad = bytes;
+        bad[25] = 127;
+        require_rejection([&] { (void)read(bad); }, "invalid architecture accepted");
+    }
 }
 
 void invalid_checkpoints() {
@@ -230,6 +261,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         require(argc == 1, "unknown model test argument");
+        architecture_checks();
         invalid_checkpoints();
         input_features();
         numerical_update();
